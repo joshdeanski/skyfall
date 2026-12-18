@@ -1,0 +1,304 @@
+import AppKit
+import AVFoundation
+import Speech
+import SwiftUI
+
+/// Skyfall's Settings window: keys and permissions, how it listens and behaves, and how it looks.
+struct SkyfallSettingsView: View {
+    @Bindable var model: SettingsModel
+
+    var body: some View {
+        TabView(selection: $model.section) {
+            ForEach(SettingsSection.allCases) { section in
+                Group {
+                    switch section {
+                    case .general: GeneralSettings()
+                    case .pilot: BehaviourSettings()
+                    case .look: LookSettings()
+                    }
+                }
+                .tabItem { Label(section.title, systemImage: section.symbol) }
+                .tag(section)
+            }
+        }
+        .frame(minWidth: 560, minHeight: 480)
+    }
+}
+
+// MARK: - General
+
+private struct GeneralSettings: View {
+    @State private var store = SkyfallStore.shared
+    @State private var controller = PilotController.shared
+    @State private var anthropicKey = ""
+    @State private var typeSafeKey = ""
+    @State private var typeSafeKeySaved = !PilotSecrets.typeSafeKey.isEmpty
+    @State private var launchAtLogin = LaunchAtLogin.isOn
+    @State private var permissions = Permissions.now()
+
+    var body: some View {
+        Form {
+            Section {
+                HStack(spacing: 14) {
+                    PilotMark(phase: .ready, level: 0)
+                        .frame(width: 44, height: 44)
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text("Skyfall").font(.title3.weight(.semibold))
+                        Text("Tell Skyfall what to do, by talking or typing, and watch it use your Mac. Move the mouse to take over at any time; press Esc twice to stop.")
+                            .font(.callout)
+                            .foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+                .padding(.vertical, 4)
+                LabeledContent("Shortcut") {
+                    Text(controller.settings.hotKey.displayString)
+                        .font(.system(.body, design: .rounded).weight(.semibold))
+                }
+                HStack {
+                    Button {
+                        controller.present()
+                    } label: {
+                        Label("Show Skyfall", systemImage: "cursorarrow.rays")
+                    }
+                    Spacer()
+                    Toggle("Open at login", isOn: $launchAtLogin)
+                        .onChange(of: launchAtLogin) { _, on in LaunchAtLogin.set(on) }
+                }
+            }
+
+            Section {
+                if store.hasAnthropicKey {
+                    LabeledContent("Anthropic API key") {
+                        HStack {
+                            Text("Saved in Keychain").foregroundStyle(.secondary)
+                            Button("Remove") { store.saveAnthropicKey("") }
+                        }
+                    }
+                } else {
+                    HStack {
+                        SecureField("Anthropic API key", text: $anthropicKey)
+                        Button("Save") {
+                            if store.saveAnthropicKey(anthropicKey) { anthropicKey = "" }
+                        }
+                        .disabled(anthropicKey.trimmingCharacters(in: .whitespaces).isEmpty)
+                    }
+                    Text("Skyfall runs on Claude. Get a key at console.anthropic.com. It's kept in your Keychain and only sent to Anthropic.")
+                        .font(.callout).foregroundStyle(.secondary)
+                }
+                Picker("Model", selection: binding(\.claudeModel)) {
+                    ForEach(SkyfallModels.all, id: \.id) { Text($0.title).tag($0.id) }
+                }
+                if typeSafeKeySaved {
+                    LabeledContent("TypeSafe API key") {
+                        HStack {
+                            Text("Saved in Keychain").foregroundStyle(.secondary)
+                            Button("Remove") {
+                                PilotSecrets.saveTypeSafeKey("")
+                                typeSafeKeySaved = false
+                            }
+                        }
+                    }
+                } else {
+                    HStack {
+                        SecureField("TypeSafe API key (optional)", text: $typeSafeKey)
+                        Button("Save") {
+                            if PilotSecrets.saveTypeSafeKey(typeSafeKey) {
+                                typeSafeKey = ""
+                                typeSafeKeySaved = true
+                                PilotJevClient.warmUp()
+                            }
+                        }
+                        .disabled(typeSafeKey.trimmingCharacters(in: .whitespaces).isEmpty)
+                    }
+                }
+                Text("With a TypeSafe key, their quick model Jev does simple things itself (clicks, scrolling, opening apps, pointing things out), finds things on screen by name and checks the work, and Claude does the rest. Skyfall then sends TypeSafe a picture of your front window, what you said and your app names each time you ask for something.")
+                    .font(.callout).foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            } header: {
+                Text("Models")
+            }
+
+            Section {
+                PermissionRow(title: "Screen Recording", detail: "To see the screen.", allowed: permissions.screen) {
+                    PilotScreenCapture.requestPermission()
+                    openPane("Privacy_ScreenCapture")
+                }
+                PermissionRow(title: "Accessibility", detail: "To use the mouse and keyboard, and read buttons and fields.", allowed: permissions.access) {
+                    _ = PilotInput.isTrusted(prompt: true)
+                    openPane("Privacy_Accessibility")
+                }
+                PermissionRow(title: "Microphone", detail: "To hear you, only while Skyfall is open.", allowed: permissions.mic) {
+                    Task { _ = await PermissionCenter.requestMicrophone(); permissions = .now() }
+                }
+                PermissionRow(title: "Speech Recognition", detail: "To turn what you say into words, on this Mac.", allowed: permissions.speech) {
+                    Task { _ = await PermissionCenter.requestSpeech(); permissions = .now() }
+                }
+            } header: {
+                Text("Permissions")
+            } footer: {
+                Text("macOS may ask you to reopen Skyfall after allowing Screen Recording. Typing only? Microphone and Speech Recognition aren't needed.")
+            }
+        }
+        .formStyle(.grouped)
+        .onAppear { permissions = .now() }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in permissions = .now() }
+    }
+
+    private func binding<Value>(_ keyPath: WritableKeyPath<PilotSettings, Value>) -> Binding<Value> {
+        Binding(get: { controller.settings[keyPath: keyPath] }, set: { controller.settings[keyPath: keyPath] = $0 })
+    }
+}
+
+// MARK: - Listening and behaviour
+
+private struct BehaviourSettings: View {
+    @State private var controller = PilotController.shared
+    @State private var languages: [String] = []
+
+    var body: some View {
+        Form {
+            Section {
+                Picker("Listen", selection: binding(\.listening)) {
+                    ForEach(PilotListening.allCases) { Text($0.title(shortcut: controller.settings.hotKey.displayString)).tag($0) }
+                }
+                Picker("Language", selection: binding(\.language)) {
+                    Text("Auto").tag("")
+                    Divider()
+                    ForEach(languages, id: \.self) { Text(PilotLanguage.name($0)).tag($0) }
+                    if !controller.settings.language.isEmpty, !languages.contains(controller.settings.language) {
+                        Text(PilotLanguage.name(controller.settings.language)).tag(controller.settings.language)
+                    }
+                }
+                .task { languages = await PilotLanguage.choices() }
+                TextField("Names and words to know", text: binding(\.names), prompt: Text("Your company, people, email addresses"), axis: .vertical)
+                    .lineLimit(1...4)
+                ParakeetRow()
+            } header: {
+                Text("Listening")
+            } footer: {
+                Text("Nothing is turned into words until someone talks, and it all happens on this Mac. Holding the shortcut keeps the mic ready so your first word isn't cut off, but everything is thrown away until you hold the keys. Parakeet (NVIDIA Parakeet TDT 0.6B v3, converted by FluidInference, CC BY 4.0) hears short commands more accurately than Apple's engine, and is used once it's downloaded. Put names and words Skyfall mishears under names and words to know, with commas between; they go to Claude along with what you ask.")
+            }
+
+            Section {
+                Picker("Pointer speed", selection: binding(\.pointerSpeed)) {
+                    ForEach(PilotPointerSpeed.allCases) { Text($0.title).tag($0) }
+                }
+                .pickerStyle(.segmented)
+                Toggle("Pause before sending, deleting or paying", isOn: binding(\.safetyPauses))
+                if controller.settings.safetyPauses {
+                    Stepper(value: binding(\.confirmationSeconds), in: 1...10, step: 1) {
+                        LabeledContent("Pause length", value: "\(Int(controller.settings.confirmationSeconds)) s")
+                    }
+                }
+                Toggle("Use Skyfall's own cursor and hide mine while it works", isOn: binding(\.ownCursor))
+                Toggle("Speak replies out loud", isOn: binding(\.speakReplies))
+            } header: {
+                Text("Behaviour")
+            } footer: {
+                Text("Skyfall ignores speech that matches what your Mac is playing, so videos don't count as instructions. With its own cursor, your mouse is hidden while Skyfall works and comes back the moment you move it, which also stops Skyfall. Replies are spoken in your Mac's own voice. Skyfall never types passwords and hands CAPTCHAs back to you.")
+            }
+        }
+        .formStyle(.grouped)
+    }
+
+    private func binding<Value>(_ keyPath: WritableKeyPath<PilotSettings, Value>) -> Binding<Value> {
+        Binding(get: { controller.settings[keyPath: keyPath] }, set: { controller.settings[keyPath: keyPath] = $0 })
+    }
+}
+
+// MARK: - Look and logs
+
+private struct LookSettings: View {
+    @State private var controller = PilotController.shared
+
+    var body: some View {
+        Form {
+            Section {
+                Toggle("Highlight the pointer and its trail", isOn: binding(\.cursorEffects))
+                Toggle("Glow around the screen while working", isOn: binding(\.edgeGlow))
+                Toggle("Hide the pill during screen recordings", isOn: binding(\.hideFromCaptures))
+                    .help("The pill stays on your screen but is left out of screenshots, screen recordings and screen sharing.")
+            } header: {
+                Text("Look")
+            }
+            Section {
+                Toggle("Show timings for each step", isOn: binding(\.showTimings))
+                Button("Open the latest session log") { SkyfallLogs.openLatestSession() }
+                Button("Show session logs in Finder") { SkyfallLogs.reveal(SkyfallLogs.sessions) }
+                Button("Show test reports in Finder") { SkyfallLogs.reveal(PilotTrialRunner.folder) }
+            } header: {
+                Text("Logs")
+            } footer: {
+                Text("Each time Skyfall is open, it keeps a log of what it heard, saw and did in ~/Library/Logs/Skyfall. Screenshots in it are deleted after 7 days. Logs never leave your Mac.")
+            }
+        }
+        .formStyle(.grouped)
+    }
+
+    private func binding<Value>(_ keyPath: WritableKeyPath<PilotSettings, Value>) -> Binding<Value> {
+        Binding(get: { controller.settings[keyPath: keyPath] }, set: { controller.settings[keyPath: keyPath] = $0 })
+    }
+}
+
+// MARK: - Pieces
+
+private struct Permissions {
+    var screen = false, access = false, mic = false, speech = false
+
+    @MainActor static func now() -> Permissions {
+        Permissions(screen: PilotScreenCapture.hasPermission(), access: PilotInput.isTrusted(),
+                    mic: AVCaptureDevice.authorizationStatus(for: .audio) == .authorized,
+                    speech: SFSpeechRecognizer.authorizationStatus() == .authorized)
+    }
+}
+
+private struct PermissionRow: View {
+    let title: String, detail: String, allowed: Bool
+    let request: () -> Void
+
+    var body: some View {
+        HStack(spacing: 10) {
+            Image(systemName: allowed ? "checkmark.circle.fill" : "exclamationmark.circle.fill")
+                .foregroundStyle(allowed ? .green : .orange)
+                .font(.system(size: 16))
+            VStack(alignment: .leading, spacing: 1) {
+                Text(title)
+                Text(detail).font(.callout).foregroundStyle(.secondary)
+            }
+            Spacer()
+            if allowed { Text("Allowed").foregroundStyle(.secondary) } else { Button("Allow…", action: request) }
+        }
+    }
+}
+
+private struct ParakeetRow: View {
+    private let store = ParakeetModelStore.shared
+
+    var body: some View {
+        LabeledContent("More accurate speech") {
+            HStack {
+                switch store.phase {
+                case .absent:
+                    Button("Download (461 MB)") { store.download() }
+                case .downloading(let fraction):
+                    ProgressView(value: fraction).frame(width: 110)
+                    Button("Cancel") { store.cancelDownload() }
+                case .preparing:
+                    ProgressView().controlSize(.small)
+                    Text("Getting it ready…").foregroundStyle(.secondary)
+                case .installed:
+                    Text("Parakeet is on this Mac").foregroundStyle(.secondary)
+                    Button("Remove") { store.remove() }
+                case .failed(let reason):
+                    Text(reason).foregroundStyle(.secondary)
+                    Button("Try again") { store.download() }
+                }
+            }
+        }
+    }
+}
+
+private func openPane(_ pane: String) {
+    if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?\(pane)") { NSWorkspace.shared.open(url) }
+}

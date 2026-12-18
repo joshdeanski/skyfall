@@ -1,0 +1,10 @@
+// How Skyfall is signed. By default it's signed to run on this Mac only ("-"), which needs no
+// Apple account. macOS then asks for Screen Recording and Accessibility again after each rebuild.
+//
+// To keep those permissions across builds, sign with your own certificate: copy
+// Signing.local.xcconfig.example to Signing.local.xcconfig (it's ignored by git) and fill it in.
+CODE_SIGN_STYLE = Manual
+CODE_SIGN_IDENTITY = -
+DEVELOPMENT_TEAM =
+
+#include? "Signing.local.xcconfig"

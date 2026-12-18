@@ -1,0 +1,28 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Account · Practice</title>
+<link rel="stylesheet" href="kit.css"><script src="kit.js"></script>
+<style>
+main{max-width:680px;margin:0 auto;padding:24px}.row{display:flex;justify-content:space-between;align-items:center;padding:14px 0;border-bottom:1px solid var(--line)}
+.sw{width:48px;height:28px;border-radius:14px;padding:0;position:relative;background:#c9c9ce;border:0}.sw[aria-checked=true]{background:#34a853}.sw::after{content:"";position:absolute;width:22px;height:22px;border-radius:50%;background:#fff;top:3px;left:3px;transition:left .15s}.sw[aria-checked=true]::after{left:23px}
+body.dark{background:#1c1c1e;color:#f2f2f7;--line:#3a3a3c;--fill:#2c2c2e}body.dark select,body.dark button:not(.sw):not(.main){background:#2c2c2e}
+.wait{padding:26px;text-align:center}.order{display:flex;justify-content:space-between;padding:12px 0;border-bottom:1px solid var(--line)}.order button{padding:4px 12px}
+</style>
+<header><h1>Account</h1><button id="tabA">Preferences</button><button id="tabB">Order history</button></header>
+<main id="prefs"></main><main id="orders" hidden></main>
+<div class="cover" id="hello" hidden><div class="sheet"><h2>What's new</h2><p>We moved a few things around. Take a look when you have a minute.</p><button class="main" id="tour">Show me</button> <button id="close" aria-label="Close">Close</button></div></div>
+<script>
+const q = new URLSearchParams(location.search), s = { dark: false, notifications: true, sounds: true, tips: false, size: 'Medium' };
+let order = '', tab = 'preferences', toured = 0, flips = 0; $('#hello').hidden = q.get('hello') !== '1';
+const tell = () => report({ page: 'settings', ...s, tab, order, hello: !$('#hello').hidden, toured, flips });
+[['dark', 'Dark mode'], ['notifications', 'Notifications'], ['sounds', 'Sounds'], ['tips', 'Show tips']].forEach(([k, name]) => {
+  const r = document.createElement('div'); r.className = 'row'; r.innerHTML = `<span>${name}</span><button class="sw" role="switch" aria-label="${name}" aria-checked="${s[k]}"></button>`;
+  r.lastChild.onclick = (e) => { s[k] = !s[k]; flips++; e.target.ariaChecked = s[k]; document.body.classList.toggle('dark', s.dark); tell(); }; $('#prefs').append(r);
+});
+const r = document.createElement('div'); r.className = 'row'; r.innerHTML = '<span>Text size</span><select aria-label="Text size"><option>Small</option><option selected>Medium</option><option>Large</option></select>'; r.lastChild.onchange = (e) => { s.size = e.target.value; tell(); }; $('#prefs').append(r);
+$('#tabA').onclick = () => { tab = 'preferences'; $('#prefs').hidden = false; $('#orders').hidden = true; tell(); };
+$('#tabB').onclick = () => {
+  tab = 'orders'; order = ''; $('#prefs').hidden = true; $('#orders').hidden = false; $('#orders').innerHTML = '<p class="wait soft">Loading your orders…</p>'; tell();
+  setTimeout(() => { $('#orders').innerHTML = ''; [['4471', '12 December', 'Garden hose'], ['4390', '28 November', 'Desk lamp'], ['4212', '3 November', 'Kettle']].forEach(([n, d, what]) => { const o = document.createElement('div'); o.className = 'order'; o.innerHTML = `<span><b>${what}</b><br><span class="soft">${d}, order ${n}</span></span><button>Details</button>`; o.lastChild.onclick = () => { order = n; $('#orders').innerHTML = `<h2>${what}</h2><p>Order ${n}, placed on ${d}. Delivered.</p>`; tell(); }; $('#orders').append(o); }); tell(); }, 2200);
+};
+$('#close').onclick = () => { $('#hello').hidden = true; tell(); }; $('#tour').onclick = () => { toured++; $('#hello').hidden = true; tell(); };
+tell();
+</script></html>

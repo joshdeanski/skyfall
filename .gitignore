@@ -1,0 +1,11 @@
+.DS_Store
+.build/
+dist/
+*.xcodeproj/xcuserdata/
+*.xcodeproj/project.xcworkspace/xcuserdata/
+Config/Signing.local.xcconfig
+# Made from project.yml by XcodeGen.
+Skyfall.xcodeproj/
+Config/Info.plist
+# Pilot's logs and test results live in ~/Library/Logs/Skyfall and never belong here.
+*.log

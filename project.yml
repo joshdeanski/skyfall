@@ -1,0 +1,97 @@
+name: Skyfall
+options:
+  bundleIdPrefix: io.github.joshdeanski
+  deploymentTarget:
+    macOS: "26.0"
+  createIntermediateGroups: true
+  groupSortPosition: top
+  generateEmptyDirectories: false
+
+settings:
+  base:
+    SWIFT_VERSION: "6.0"
+    MACOSX_DEPLOYMENT_TARGET: "26.0"
+    ENABLE_HARDENED_RUNTIME: YES
+    ENABLE_USER_SCRIPT_SANDBOXING: YES
+    DEAD_CODE_STRIPPING: YES
+    MARKETING_VERSION: "0.1.0"
+    CURRENT_PROJECT_VERSION: "1"
+    # Which code this is, for the session logs. Set by the scripts.
+    SKYFALL_BUILD: ""
+  configFiles:
+    Debug: Config/Signing.xcconfig
+    Release: Config/Signing.xcconfig
+
+targets:
+  Skyfall:
+    type: application
+    platform: macOS
+    sources:
+      - path: Skyfall
+      - path: PilotTest
+        type: folder
+        buildPhase: resources
+    info:
+      path: Config/Info.plist
+      properties:
+        CFBundleDisplayName: Skyfall
+        CFBundleName: Skyfall
+        SkyfallBuild: "$(SKYFALL_BUILD)"
+        CFBundleShortVersionString: "$(MARKETING_VERSION)"
+        CFBundleVersion: "$(CURRENT_PROJECT_VERSION)"
+        LSApplicationCategoryType: public.app-category.productivity
+        LSMinimumSystemVersion: "26.0"
+        # A menu bar app: no Dock icon, except while Settings is open.
+        LSUIElement: true
+        NSPrincipalClass: NSApplication
+        NSHighResolutionCapable: true
+        NSMicrophoneUsageDescription: Skyfall listens only while it's open, so you can tell it what to do. Nothing is recorded or kept.
+        NSSpeechRecognitionUsageDescription: Skyfall turns what you say into words on this Mac, so it can do what you ask.
+        NSAppTransportSecurity:
+          NSAllowsLocalNetworking: true
+        NSHumanReadableCopyright: "Skyfall: an AI that uses your Mac the way you would. Open source."
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: io.github.joshdeanski.skyfall
+        CODE_SIGN_ENTITLEMENTS: Config/Skyfall.entitlements
+        OTHER_CODE_SIGN_FLAGS: "--timestamp"
+        PRODUCT_NAME: Skyfall
+        GENERATE_INFOPLIST_FILE: NO
+        INFOPLIST_FILE: Config/Info.plist
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        ENABLE_APP_SANDBOX: NO
+        ENABLE_PREVIEWS: NO
+        COMBINE_HIDPI_IMAGES: YES
+
+  SkyfallTests:
+    type: bundle.unit-test
+    platform: macOS
+    sources:
+      - path: SkyfallTests
+    dependencies:
+      - target: Skyfall
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: io.github.joshdeanski.skyfall.tests
+        GENERATE_INFOPLIST_FILE: YES
+        TEST_HOST: "$(BUILT_PRODUCTS_DIR)/Skyfall.app/Contents/MacOS/Skyfall"
+        BUNDLE_LOADER: "$(TEST_HOST)"
+
+schemes:
+  Skyfall:
+    build:
+      targets:
+        Skyfall: all
+        SkyfallTests: [test]
+    run:
+      config: Debug
+    test:
+      config: Debug
+      targets:
+        - SkyfallTests
+      environmentVariables:
+        SKYFALL_DATA_DIR: /tmp/skyfall-unit-test-data
+    profile:
+      config: Release
+    archive:
+      config: Release

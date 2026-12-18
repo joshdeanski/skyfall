@@ -1,0 +1,11 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Start · Practice</title>
+<link rel="stylesheet" href="kit.css"><script src="kit.js"></script>
+<style>main{max-width:640px;margin:14vh auto 0;padding:0 24px}h1{font-size:30px;margin:0 0 6px}p{margin:0}</style>
+<main><h1>Good evening</h1><p class="soft">Nothing here needs doing.</p></main>
+<script>
+let clicks = 0, keys = 0;
+const tell = () => report({ page: 'start', clicks, keys });
+addEventListener('click', () => { clicks++; tell(); });
+addEventListener('keydown', () => { keys++; tell(); });
+tell();
+</script></html>

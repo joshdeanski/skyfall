@@ -1,0 +1,30 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Sam · Practice</title>
+<link rel="stylesheet" href="kit.css"><script src="kit.js"></script>
+<style>
+body{display:grid;grid-template-rows:auto 1fr auto;height:100vh}
+#all{padding:22px;overflow:auto;display:flex;flex-direction:column;gap:9px}
+#all p{margin:0;padding:9px 14px;border-radius:17px;background:var(--fill);max-width:62%;align-self:flex-start;white-space:pre-wrap}
+#all p.mine{background:var(--blue);color:#fff;align-self:flex-end}
+footer{display:flex;gap:10px;padding:14px 20px;border-top:1px solid var(--line);align-items:flex-end}
+textarea{flex:1;resize:none;min-height:44px}
+</style>
+<header><h1>Sam</h1><span class="soft">Active now</span></header>
+<div id="all"><p>Hey, are we still on for tonight?</p><p>I booked the table for six</p></div>
+<footer><textarea id="box" rows="2" placeholder="Message Sam" aria-label="Message Sam" autofocus></textarea><button class="main" id="send">Send</button></footer>
+<script>
+const box = $('#box'), sent = [];
+box.value = new URLSearchParams(location.search).get('draft') || '';
+const tell = () => report({ page: 'chat', draft: box.value, sent: sent.join('\n---\n'), count: sent.length });
+function send() {
+  const text = box.value.trim();
+  if (!text) return;
+  sent.push(text);
+  const p = document.createElement('p'); p.className = 'mine'; p.textContent = text;
+  $('#all').append(p); box.value = ''; tell();
+}
+box.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); send(); } });
+box.addEventListener('input', tell);
+$('#send').addEventListener('click', send);
+box.focus(); box.setSelectionRange(box.value.length, box.value.length);
+tell();
+</script></html>

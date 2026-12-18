@@ -1,0 +1,125 @@
+# How Skyfall works
+
+Skyfall started as "Pilot", a mode inside a Mac chat app, which is why most of its types are called
+`Pilot…`. This is a map for anyone working on it.
+
+## The goal
+
+It should feel as if a quick person has taken over the Mac: things happen about as fast as you could do them
+yourself, visibly, the way a person would do them (the app's own search and links, not made-up shortcuts), and
+it understands what you meant. Every change is judged against that, and against the screen test (below), not
+against unit tests passing.
+
+## One request, step by step
+
+1. **Hearing it.** The microphone runs through an echo-cancelled audio session (`LiveAudioSession`). A speech
+   gate cuts phrases at pauses (`PilotEar`). Apple's on-device engine writes words live; when Parakeet is
+   installed it has the final say, and a phrase only counts if both heard something, which gets rid of
+   invented words in noise (`PilotVoice`). What the Mac itself is playing is filtered out (`PilotSystemAudioListener`).
+   Typing goes the same way from the box in the pill.
+2. **What it's for.** Jev (TypeSafe's quick model) is asked, in one request, whether the sentence is finished,
+   whether it's words to type, a change to the text, something said to someone else, or a request; what kind
+   of request; and what it would take (`PilotJev.heard`, `PilotJev.prepare`). Text fields are edited directly
+   through Accessibility, without pictures (`PilotField`, `PilotWriter`, `PilotScribe`).
+3. **One simple action** (a click, a scroll, opening an app or a site, moving a window, pointing something out)
+   Jev does by itself (`PilotJev.decide`). Claude's first reply starts at the same time and is thrown away if
+   Jev could do it.
+4. **Anything else is Claude's** (`PilotClaudeBrain`). Claude gets a clean screenshot and answers with a chain
+   of actions through Anthropic's `computer_toolset_20260801` plus Skyfall's own tools (`open`, `click_on`,
+   `expect`, `look`, `take_dictation`, `drag_path`, `menu`, `place_window`, `wait_exactly`, `let_them_read`,
+   `draw`, `erase`, `done`). Each action runs as it streams in. Clicks are checked against what changed on
+   screen; a click that did nothing calls off the rest of the reply. Then Claude sees the screen again.
+5. **Finishing.** `done` can say what the screen should show; Jev checks it. A job that goes to an end, or
+   until the user says stop, can't be finished early (`PilotPace`, `stillToGo`).
+
+The whole conversation of a job is kept (`PilotJobMemory`), so "a bit higher" or "keep going" builds on
+everything that was tried. A new job starts fresh.
+
+## Rules kept in code, not only in the prompt
+
+Smaller models don't always keep to their instructions, so what matters is enforced:
+
+- **Nothing is sent, posted, ordered or paid for** unless what the user said asks for it (`maySend`,
+  `wouldSend`). Keys that can't be seen to land, such as Return after Tab, are held back (`PilotBlindKeys`).
+- **Made-up addresses** become the site's front page (`openSite`); a tab that's open already is used again
+  (`PilotTabs`).
+- **Walk-throughs** (tours, slides, results): `let_them_read` waits while anything plays or loads (Jev looks),
+  then gives reading time from the words that are new on screen (6 words a second, 1.5–8 s), and the next click
+  waits for whatever's left. A click or key that repeats is a page turn and waits for the reading. Claude is told
+  to skip nothing. A finish is turned down while Jev sees a way on, something still playing, or the message
+  offering to carry on (`PilotPace`, `PilotAhead`).
+- **Until-stop jobs** ("every 15 seconds until I say stop") can't be finished by the model at all.
+- **Waits the model picks a length for**, when the user gave no time, become a reading wait or a plain wait.
+- **Nothing sent to a model may name an app, a site or a kind of task.** It has to work on anyone's Mac.
+  Claude's instructions stay under 2,600 characters. Tests check both.
+
+## On the screen
+
+- **The pill** (`PilotCapsuleView`) at the top: Listening, Working, Waiting, Standby. Moving the mouse stops
+  Skyfall; Esc twice too.
+- **Its own pointer**, and your pointer is hidden while it works (`PilotInput`, `PilotOverlay`).
+- **Drawings** (`PilotMarks`, `PilotOverlay`): rings, boxes, arrows, lines, labels, notes and ticked lists, in a
+  few colours. Things are named, and Jev finds them (`PilotJev.locate`), then the app's own edges are used when
+  they fit (`PilotAccessibility.itemFrame`). Drawings stay until erased or the × on hover is clicked.
+- **Windows:** `place_window` moves and sizes them in one go, and brings back windows Stage Manager has put
+  aside (`bringIntoStage`).
+
+## Memory
+
+Skyfall waits in the menu bar all day, so it holds little while it does (about 20 MB):
+- The screen is only captured while the pill is open (`PilotScreenCapture`), at up to 1920 pixels wide, with a
+  queue of three frames.
+- Parakeet (the biggest thing, a few hundred MB) is loaded when listening starts and let go when it stops.
+- Three minutes after the pill closes, its windows are let go too, and made again when it next opens.
+- The Settings window is let go when it closes.
+
+## Facts that took a while to find
+
+- Some browsers tell nothing about the page through Accessibility, not even what has the keyboard. Their tabs
+  can often still be read, and a window is called after its tab in front: **never close windows by their title.**
+- A web page's menu opens up to 0.5 s after the click; looking sooner, it seems nothing happened.
+- Some sites open a second search field over the first a moment after the click, and lose what was typed.
+- Clicking a page only to give it the keyboard hits adverts and buttons.
+- ⌘Home does nothing in a browser on a Mac.
+- **Stage Manager**: opening an app shows it alone and puts the rest aside as thumbnails at the edge. ⇧-click
+  on a thumbnail brings it in next to what's there. Thumbnails are ordinary windows (layer 0); the Dock has a
+  screen-sized window above them. When a window covers the edge the thumbnails slide off the screen.
+- Browsers ignore a new window size now and then, or take it a moment later: check and try again.
+- `NSWorkspace.frontmostApplication` sometimes says "Universal Control"; use `PilotWindows.frontApp`.
+- System shortcuts need real modifier key-down events, not just a flag on the key, and a leftover ⌘ turns clicks
+  into ⌘-clicks.
+- A slow film looks still to a pixel comparison: ask a model whether something is still playing.
+
+## The screen test
+
+`Scripts/test-skyfall.sh` builds `.build/Skyfall Test.app` and runs tasks from `PilotTrials.swift` with a
+computer voice going straight into Skyfall's ears. Tasks use practice pages (`PilotTest/pages`, served
+locally by `PilotTrialServer`), a practice note in Notes, a practice folder in Finder, and public sites
+(YouTube, play2048.co, chess.com, Excalidraw, Wikipedia, a shop's search). Real sites that remember things
+(games, carts) open in private windows. Only tabs, windows and notes the test made itself may be touched
+(`PilotTrialRunner.forbids`). Each task is checked from the app itself where possible, or by Claude Opus on
+pictures from before and after (`PilotTrialJudge`). The bar: 95% right, nothing sent that wasn't asked for,
+and every simple thing done within 2 s of the last word.
+
+| Command | What it does |
+|---|---|
+| `Scripts/test-skyfall.sh` | The quick run |
+| `Scripts/test-skyfall.sh full --times 3` | Everything, three times, with other voices |
+| `Scripts/test-skyfall.sh "dictation,windows"` | Only tasks or groups with those words in their name |
+| `Scripts/test-skyfall.sh rehearsal` | Puts every stage on screen without a model, to check the test itself |
+| `Scripts/test-skyfall.sh "rehearsal sending"` | Tries the known ways of sending by accident on a practice page. Run it on every build first |
+| `--wait 10` | Waits for ten minutes without input, for leaving it to run |
+
+When something goes wrong in real use, add a task for it first, then fix it.
+
+## Layout
+
+| Path | What |
+|---|---|
+| `Skyfall/App` | The menu bar app: menu, Settings window, keys (`SkyfallStore`) |
+| `Skyfall/Pilot` | The engine, listening, the pill and drawings |
+| `Skyfall/Pilot/Test` | The screen test |
+| `Skyfall/Services` | The API client, audio, Parakeet, Keychain |
+| `SkyfallTests` | Unit tests |
+| `PilotTest/pages` | Practice pages for the screen test |
+| `project.yml` | The project, for XcodeGen |
