@@ -136,7 +136,8 @@ final class PilotJev {
     nonisolated static let pictureSize: CGFloat = 1280
     /// Below this, a click probably did nothing. On 94 saved before-and-after pairs, clicks that
     /// worked scored 0.48 and up (but for putting the caret in a field) and misses 0.26 at most.
-    static let sureItLanded = 0.4
+    /// How sure the click check has to be that nothing happened, to call a click missed.
+    static let sureItMissed = 0.5
     /// Opening a site is harmless and easily undone, so it takes less.
     static let sureOfSite = 0.5
     /// How long a click gets to show that it did something.
@@ -262,6 +263,15 @@ final class PilotJev {
     ]
     static let sureItIsTalk = 0.75
 
+    /// "Hello Skyfall, how are you?" got no answer at all: it isn't a request, but it's said to Skyfall
+    /// (18 December 2026). Claude answers those, in a sentence.
+    static let greetsMe: [String: Any] = [
+        "type": "noul",
+        "instructions": "Is `user_said` said to the assistant itself, such as greeting it, asking how it is or whether it can hear, or asking it a question?",
+        "criteria": ["true": "It talks to the assistant and expects an answer from it.",
+                     "false": "It asks for something to be done, or is a stray word, thinking aloud or talk with someone else."]
+    ]
+
     // What kind of job a request makes, for the job as a whole (see PilotPace).
     static let walkThrough: [String: Any] = [
         "type": "noul",
@@ -346,6 +356,7 @@ final class PilotJev {
         questions["window"] = windowMove
         questions["talk"] = toSomeoneElse
         questions["walk"] = walkThrough
+        questions["greets"] = greetsMe
         questions["until_stop"] = untilStopped
         questions["timed"] = timed
         questions["to_an_end"] = toAnEnd
@@ -472,6 +483,8 @@ final class PilotJev {
         case "open_app":
             return app.confidence >= Self.sureOfKind && apps.contains(app.choice) ? .open(app.choice) : .think
         case "nothing":
+            // Said to Skyfall and waiting for an answer: Claude gives it.
+            if (answers["greets"]?.yes ?? 0) >= Self.yes || PilotHeard.names(in: said), talk < Self.sureItIsTalk { return .think }
             return .nothing
         default:
             return .think
@@ -495,7 +508,9 @@ final class PilotJev {
         do {
             let answer = try await client.ask([:], pictures: ["before": before.jpeg, "after": after.jpeg], ["landed": Self.landed])["landed"] ?? .init()
             desk.note(String(format: "Jev checked the click: %@ %.2f", answer.choice, answer.confidence))
-            return answer.choice == "worked" && answer.confidence >= Self.sureItLanded
+            // Only a sure "still waiting" is a miss. Unsure answers came on clicks that had worked: a page still
+            // loading after "Shorts", a drawing tool picked again (18 December 2026).
+            return !(answer.choice == "waiting" && answer.confidence >= Self.sureItMissed)
         } catch {
             if Task.isCancelled { throw CancellationError() }
             desk.note("Jev couldn't check the click: \(error.localizedDescription)")
@@ -654,6 +669,9 @@ final class PilotJev {
             "hands": ask("Would it be strange to type `said` word for word, because part of it is meant for the assistant?",
                          yes: "Part of it tells the assistant what to do with the text, such as whom to tell, what to say, or to send it afterwards.",
                          no: "All of it is meant for whoever reads the text."),
+            "to_me": ask("Is `said` said to the assistant itself, instead of being words for the text?",
+                         yes: "It speaks to the assistant: calls it by name, greets it, asks whether it can hear, asks it what something on the screen is, or asks it to explain or do something.",
+                         no: "It is a sentence for whoever reads the text, even when it is a question, or talks about an assistant, an app or a computer."),
             "goes_on": ask("They paused before `said`. Does `said` go on with the sentence at the end of `text_before_cursor`?",
                            yes: "The end of `text_before_cursor` was cut off by the pause, and `said` is the rest of that same sentence.",
                            no: "The sentence before it was whole, and `said` is a new sentence, item or thought of its own.")
@@ -670,12 +688,15 @@ final class PilotJev {
     ]
     static let sureOfTheBox = 0.8
 
-    nonisolated static func use(order: Double, does: Double, line: Double, corrects: Double, aside: Double, setup: Double = 0, about: Double = 0, hands: Double = 0, sends: Double = 0, words: Int) -> PilotHeard.Use {
+    nonisolated static func use(order: Double, does: Double, line: Double, corrects: Double, aside: Double, setup: Double = 0, about: Double = 0, hands: Double = 0, sends: Double = 0, toMe: Double = 0, named: Bool = false, words: Int) -> PilotHeard.Use {
         // "I'll list a few things, write them down": that has to be set up first.
         if setup >= 0.85 { return .request }
         if line >= 0.5, order >= 0.3 { return .newLine }
         // "Send it", "post that": in so few words it's hardly ever something to write.
         if sends >= 0.9, words <= 3 { return .request }
+        // Said to Skyfall itself, by name or plainly: "Can you hear me?", "Is this app Claude?". Typed,
+        // both of those went into the box that had the keyboard (18 December 2026).
+        if named || toMe >= yes, order < 0.5 { return .request }
         // "No, I said Tuesday" looks like text on its own.
         if corrects >= yes, order >= 0.2, does < 0.5 { return .edit }
         // A whole sentence about typing is more often something they are writing.
@@ -724,6 +745,8 @@ final class PilotJev {
         /// The other speech engine's version, or the same words with one of the user's names in them.
         var orMaybe: String?
         var names: [String] = []
+        /// The apps that are open. "Go back to court" was Claude, and "Open court" too (18 December 2026).
+        var apps: [String] = []
         var justDid: [String] = []
         /// What the last job was about.
         var job: [String] = []
@@ -770,8 +793,9 @@ final class PilotJev {
         if let other = moment.orMaybe {
             if !moment.place.isEmpty { state["where"] = moment.place }
             if !moment.names.isEmpty { state["names_they_use"] = Array(moment.names.prefix(40)) }
+            if !moment.apps.isEmpty { state["apps_open"] = Array(moment.apps.prefix(20)) }
             // On 17 pairs from the logs and made up, 16 right, and surer than when asked what's "more likely".
-            questions["which"] = ["type": "choice", "instructions": "Two speech engines heard the same short sound and wrote it differently. One of them has it right. Which one is something a person would say to the assistant that works their Mac, or write, given `where` they are\(moment.names.isEmpty ? "" : ", the names in `names_they_use`") and `text_before_cursor`?",
+            questions["which"] = ["type": "choice", "instructions": "Two speech engines heard the same short sound and wrote it differently. One of them has it right. Which one is something a person would say to the assistant that works their Mac, or write, given `where` they are\(moment.names.isEmpty ? "" : ", the names in `names_they_use`")\(moment.apps.isEmpty ? "" : ", the apps in `apps_open`, whose names are easily misheard,") and `text_before_cursor`?",
                                   "criteria": ["first": "“\(said)”: it makes sense", "second": "“\(other)”: it makes sense"]]
         }
         let answers = try await client.ask(state, pictures: pictures, questions)
@@ -785,7 +809,9 @@ final class PilotJev {
             heard.otherIsRight = which.choice == "second" && which.confidence >= Self.sureItIsTheOther
         }
         if field != nil {
-            heard.use = Self.use(order: yes("order"), does: yes("does"), line: yes("line"), corrects: yes("corrects"), aside: yes("aside"), setup: yes("setup"), about: yes("about"), hands: yes("hands"), sends: yes("sends"), words: PilotEchoFilter.words(said).count)
+            heard.toMe = yes("to_me")
+            heard.named = PilotHeard.names(in: said)
+            heard.use = Self.use(order: yes("order"), does: yes("does"), line: yes("line"), corrects: yes("corrects"), aside: yes("aside"), setup: yes("setup"), about: yes("about"), hands: yes("hands"), sends: yes("sends"), toMe: heard.toMe, named: heard.named, words: PilotEchoFilter.words(said).count)
             // Nothing that's a new thought scored above 0.1, and what was cut in two mostly above 0.7.
             heard.continues = field?.isReadable == true && yes("goes_on") >= 0.4
             // A word or a few that could be about the text, such as "another one", "number two" or "remove", go
@@ -798,7 +824,7 @@ final class PilotJev {
             // In the middle of a job, in a box that can't be read, it's more likely about the job: "the first
             // one", "and write that I'm late". Typed there by mistake, nobody could tell what went wrong.
             if field?.isReadable == false, heard.goesOn == true, heard.use == .words || heard.use == .edit { heard.use = .request }
-            heard.why = ["order", "does", "line", "corrects", "aside", "setup", "about", "hands", "goes_on"].map { String(format: "\($0) %.2f", yes($0)) }.joined(separator: ", ") + (moment.window == nil ? "" : String(format: ", box %.2f", yes("box")))
+            heard.why = ["order", "does", "line", "corrects", "aside", "setup", "about", "hands", "to_me", "goes_on"].map { String(format: "\($0) %.2f", yes($0)) }.joined(separator: ", ") + (moment.window == nil ? "" : String(format: ", box %.2f", yes("box")))
         }
         return heard
     }

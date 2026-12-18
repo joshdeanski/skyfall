@@ -28,6 +28,9 @@ final class PilotOverlayModel {
         /// What it's about, for the list Claude gets.
         var about = ""
         var kind: PilotAnnotation.Kind?
+        /// A callout's arrow, from its card to what it's about.
+        var pointerFrom: CGPoint?
+        var pointerTo: CGPoint?
     }
 
     struct Bubble: Equatable {
@@ -151,7 +154,7 @@ struct PilotOverlayView: View {
                     let appear = reduceMotion ? 1 : min(1, now.timeIntervalSince(drawing.start) / 0.22)
                     switch drawing.shape {
                     case .card(let frame):
-                        PilotMarkCard(text: drawing.label ?? "", ink: drawing.ink, big: drawing.kind == .label, appear: appear)
+                        PilotMarkCard(text: drawing.label ?? "", ink: drawing.ink, big: drawing.kind == .label || drawing.kind == .callout, appear: appear)
                             .frame(width: frame.width, height: frame.height)
                             .position(local(CGPoint(x: frame.midX, y: frame.midY)))
                     case .list(let frame, let items, let ticked):
@@ -334,6 +337,22 @@ struct PilotOverlayView: View {
                 }
             case .label, .card, .list:
                 break
+            }
+            if let from = drawing.pointerFrom, let to = drawing.pointerTo {
+                let a = local(from), b = local(to)
+                var shaft = Path()
+                shaft.move(to: a)
+                shaft.addLine(to: b)
+                stroke(shaft.trimmedPath(from: 0, to: eased))
+                if progress >= 0.95 {
+                    let angle = atan2(b.y - a.y, b.x - a.x)
+                    var head = Path()
+                    let length: CGFloat = 12
+                    head.move(to: CGPoint(x: b.x - length * cos(angle - 0.45), y: b.y - length * sin(angle - 0.45)))
+                    head.addLine(to: b)
+                    head.addLine(to: CGPoint(x: b.x - length * cos(angle + 0.45), y: b.y - length * sin(angle + 0.45)))
+                    stroke(head)
+                }
             }
         }
     }

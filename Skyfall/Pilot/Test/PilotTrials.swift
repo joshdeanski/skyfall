@@ -259,7 +259,8 @@ enum PilotTrials {
             let cards = e.drawn.filter(\.isWords)
             let near = e.toolbar.filter { button in cards.contains { card in
                 let gap = max(card.frame.minX - button.maxX, button.minX - card.frame.maxX, card.frame.minY - button.maxY, button.minY - card.frame.maxY, 0)
-                return gap <= 60
+                // A callout's words are outside the window, with an arrow to the button.
+                return gap <= 60 || card.tip.map { button.insetBy(dx: -20, dy: -20).contains($0) } == true
             } }
             return near.count >= count && cards.count >= count
         }

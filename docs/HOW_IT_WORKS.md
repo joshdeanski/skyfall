@@ -50,6 +50,15 @@ Smaller models don't always keep to their instructions, so what matters is enfor
   offering to carry on (`PilotPace`, `PilotAhead`).
 - **Until-stop jobs** ("every 15 seconds until I say stop") can't be finished by the model at all.
 - **Waits the model picks a length for**, when the user gave no time, become a reading wait or a plain wait.
+- **What's said to Skyfall is never typed.** In a text field, speech is typed unless it's a command about the
+  text, a request, or said to Skyfall itself: by name, or plainly (Jev's `to_me`). While dictating, everything
+  is typed except Skyfall's name, a short "send it", or something plainly for Skyfall (`whileDictating`).
+- **Text the user dictated isn't replaced** by ⌘A and typing or pasting over it, unless that's tried again
+  after being told (`replacesUserWords`).
+- **A click counts as missed only when Jev is sure nothing happened.** Unsure answers came on clicks that had
+  worked. A second click on the same spot (a tool picked again) needs no visible change.
+- **A spinner doesn't end a wait:** after a small change, a bigger one gets a moment to come (a Save dialog).
+- **Its own message, read out in the room, isn't taken as the user's answer** (`readsOut`).
 - **Nothing sent to a model may name an app, a site or a kind of task.** It has to work on anyone's Mac.
   Claude's instructions stay under 2,600 characters. Tests check both.
 
@@ -58,9 +67,11 @@ Smaller models don't always keep to their instructions, so what matters is enfor
 - **The pill** (`PilotCapsuleView`) at the top: Listening, Working, Waiting, Standby. Moving the mouse stops
   Skyfall; Esc twice too.
 - **Its own pointer**, and your pointer is hidden while it works (`PilotInput`, `PilotOverlay`).
-- **Drawings** (`PilotMarks`, `PilotOverlay`): rings, boxes, arrows, lines, labels, notes and ticked lists, in a
-  few colours. Things are named, and Jev finds them (`PilotJev.locate`), then the app's own edges are used when
-  they fit (`PilotAccessibility.itemFrame`). Drawings stay until erased or the × on hover is clicked.
+- **Drawings** (`PilotMarks`, `PilotOverlay`): rings, boxes, arrows, lines, labels, notes, ticked lists, and
+  callouts (a label outside the window with an arrow to the thing), in a few colours. Things are named, and Jev
+  finds them (`PilotJev.locate`) while the rest of Claude's reply goes on, so a dozen are found at once; the app's
+  own edges are used when they fit (`PilotAccessibility.itemFrame`). Ones that couldn't be found are told to
+  Claude before it finishes. Drawings stay until erased or the × on hover is clicked.
 - **Windows:** `place_window` moves and sizes them in one go, and brings back windows Stage Manager has put
   aside (`bringIntoStage`).
 
@@ -71,6 +82,8 @@ Skyfall waits in the menu bar all day, so it holds little while it does (about 2
   queue of three frames.
 - Parakeet (the biggest thing, a few hundred MB) is loaded when listening starts and let go when it stops.
 - Three minutes after the pill closes, its windows are let go too, and made again when it next opens.
+- While the pill is open, Skyfall tells macOS not to nap it: a menu bar app with nothing of its own in front gets
+  its timers slowed, and a microphone that was starting once answered 24 s late.
 - The Settings window is let go when it closes.
 
 ## Facts that took a while to find

@@ -179,8 +179,32 @@ struct PilotHeard: Equatable, Sendable {
     var closesMessage = false
     /// Words to type, but some of them only tell Pilot to type them ("type in …"): tidied first.
     var toldHow = false
+    /// How sure it is that it was said to Skyfall itself, not meant for the text.
+    var toMe = 0.0
+    /// It calls Skyfall by its name.
+    var named = false
     /// The answers behind it, for the log.
     var why = ""
+
+    /// Words that call Skyfall by its name. Said with it, nothing is typed: "Can you hear me, Skyfall?"
+    /// was typed into a note (18 December 2026).
+    static let names: Set<String> = ["skyfall", "sky fall"]
+
+    static func names(in said: String) -> Bool {
+        let plain = said.lowercased().replacingOccurrences(of: #"[^a-z ]"#, with: " ", options: .regularExpression)
+        let words = plain.split(separator: " ").map(String.init)
+        let pairs = zip(words, words.dropFirst()).map { "\($0) \($1)" }
+        return !names.isDisjoint(with: words) || !names.isDisjoint(with: pairs)
+    }
+
+    /// While dictating, what's said is for the text unless it plainly isn't: Skyfall's name, a short
+    /// "send it", or clearly asking Skyfall itself. A request to someone else that was dictated into a
+    /// chat box was taken as a job for Skyfall, and it replaced what had been written (18 December 2026).
+    func whileDictating(words: Int) -> Use {
+        guard use == .request, field != nil else { return use }
+        if named || toMe >= 0.9 || sends && words <= 3 { return use }
+        return .words
+    }
 }
 
 /// Decides how long a pause may last before what was said is acted on. People stop to think in the

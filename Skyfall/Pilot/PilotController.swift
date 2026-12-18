@@ -405,6 +405,7 @@ final class PilotController {
             var moment = PilotJev.Moment(orMaybe: other, justDid: Array(self.runActions.suffix(2)), job: self.memory.about)
             moment.place = self.inFront
             moment.names = self.voice.ownNames
+            moment.apps = NSWorkspace.shared.runningApplications.filter { $0.activationPolicy == .regular }.compactMap(\.localizedName)
             moment.message = self.overlay.bubble?.text
             if self.phase == .awaitingReply { moment.question = self.thread.question } else if !self.isRunning {
                 moment.field = await self.fieldForWords()
@@ -547,6 +548,9 @@ final class PilotController {
 
     func present() {
         releaseTask?.cancel()
+        // A menu bar app with no window of its own in front is put to sleep by macOS (App Nap): its timers
+        // slow down, and a mic that was starting answered 24 s late (18 December 2026). Not while it's open.
+        if awake == nil { awake = ProcessInfo.processInfo.beginActivity(options: [.userInitiated, .latencyCritical], reason: "Skyfall is open") }
         PilotLagLog.begin("Open Pilot")
         permissionProblem = Self.permissionProblem()
         PilotLagLog.step("checked permissions")
@@ -584,6 +588,7 @@ final class PilotController {
     }
 
     func dismiss() {
+        listenAgain?.cancel()
         PilotLagLog.begin("Close Pilot")
         endDictation("Pilot was closed")
         endSessionLog(reason: "capsule closed")
@@ -619,6 +624,10 @@ final class PilotController {
             PilotLagLog.step("screen capture stopped")
         }
         releaseWhenIdle()
+        if let awake {
+            ProcessInfo.processInfo.endActivity(awake)
+            self.awake = nil
+        }
         PilotLagLog.returned()
     }
 
@@ -626,6 +635,8 @@ final class PilotController {
     /// again in a moment the next time it opens.
     static let idleRelease: Duration = .seconds(180)
     @ObservationIgnored private var releaseTask: Task<Void, Never>?
+    /// Held while the pill is open, so macOS doesn't slow Skyfall down then.
+    @ObservationIgnored private var awake: NSObjectProtocol?
 
     private func releaseWhenIdle() {
         releaseTask?.cancel()
@@ -951,6 +962,7 @@ final class PilotController {
         workspace.userRequest = task
         runActions.removeAll()
         readingUntil = nil
+        replaceRefused = false
         runTask?.cancel()
         let before = runTask ?? endingRun
         resolveCountdown(false)
@@ -999,6 +1011,29 @@ final class PilotController {
     @ObservationIgnored private var linesRead: Set<String> = []
     /// Until when the user is reading what Pilot let them read. The next click or key waits for it.
     @ObservationIgnored private var readingUntil: Date?
+    /// Drawings still being aimed, by Jev looking for what they're about.
+    @ObservationIgnored private var pendingDrawings: [UUID: (number: Int, task: Task<String?, Never>)] = [:]
+    @ObservationIgnored private var drawingFailures: [String] = []
+    /// Skyfall's messages of the last minute and a half, so hearing one read out isn't taken as an answer.
+    @ObservationIgnored private var shownMessages: [(text: String, at: Date)] = []
+
+    /// Whether `heard` is one of `messages` read out: five words or more, three quarters of them in it.
+    /// "I couldn't make out … so I haven't done anything" was taken as the answer to that very message
+    /// (18 December 2026).
+    nonisolated static func readsOut(_ heard: String, of messages: [String]) -> Bool {
+        let words = PilotEchoFilter.words(heard)
+        guard words.count >= 5 else { return false }
+        return messages.contains { message in
+            let theirs = Set(PilotEchoFilter.words(message))
+            return Double(words.filter(theirs.contains).count) / Double(words.count) >= 0.75
+        }
+    }
+    /// When everything was last selected with ⌘A, and in which apps Skyfall typed the user's own words
+    /// lately. Selecting all and typing over it there would throw their words away.
+    @ObservationIgnored private var selectedAllAt: Date?
+    @ObservationIgnored private var userWordsIn: [pid_t: Date] = [:]
+    /// Once in a request: tried again after being told, it's taken as meant.
+    @ObservationIgnored private var replaceRefused = false
     @ObservationIgnored private var lastFrame: PilotEncodedFrame?
 
     private func openAtOnce(_ app: String, asked: String, after before: Task<Void, Never>?) {
@@ -1101,6 +1136,7 @@ final class PilotController {
         _ = thread.begin(task, isAnswer: false)
         runActions.removeAll()
         readingUntil = nil
+        replaceRefused = false
         prepareSteering()
         phase = .thinking
         let history = sessionHistory
@@ -1177,7 +1213,7 @@ final class PilotController {
             showCapsuleBubble(message)
             recorder?.end("FAILED: \(message)")
         }
-        appendLog("— \(status)")
+        if !status.isEmpty { appendLog("— \(status)") }
         // Words that arrived during the very last step become the next request (or, if Pilot just
         // asked something, go with it as the answer) instead of being lost.
         let keepsGoing: Bool = { switch outcome { case .done, .asked: return true; default: return false } }()
@@ -1240,7 +1276,7 @@ final class PilotController {
         overlay.cursor = nil
         phase = .paused
         status = reason
-        appendLog("— \(reason)")
+        if !reason.isEmpty { appendLog("— \(reason)") }
     }
 
     private func handle(_ signal: PilotTakeoverMonitor.Signal) {
@@ -1277,6 +1313,7 @@ final class PilotController {
         PilotLagLog.begin(isListening ? "Mute" : "Unmute")
         // Muting says you're done talking, so it mustn't go on writing when you unmute.
         if isListening { endDictation("muted") }
+        listenAgain?.cancel()
         if isListening { stopListening() } else { startListening() }
         PilotLagLog.returned()
     }
@@ -1364,12 +1401,33 @@ final class PilotController {
             self?.sessionLog?.write("Ignored speech (the Mac was playing the same words): \(text)")
         }
         voice.onStopped = { [weak self] why in
-            self?.stopListening()
-            self?.showCapsuleBubble(why)
+            guard let self else { return }
+            self.stopListening()
+            self.showCapsuleBubble(why)
+            self.listenAgainSoon()
         }
         prepareToListen()
         voice.language = settings.language
         (voice.names, voice.ownNames) = (namesToHear, namesGiven + PilotNames.known())
+    }
+
+    /// The microphone gave out, as when headphones or a car took the sound over (18 December 2026). While
+    /// Skyfall is open and meant to listen, it tries again from scratch a few times, on whatever is the
+    /// microphone by then, instead of staying deaf.
+    @ObservationIgnored private var listenAgain: Task<Void, Never>?
+
+    private func listenAgainSoon() {
+        listenAgain?.cancel()
+        listenAgain = Task { @MainActor [weak self] in
+            for wait in [3, 10, 30] {
+                try? await Task.sleep(for: .seconds(wait))
+                guard let self, !Task.isCancelled, self.isPresented, !self.isListening, self.settings.listening.opensByItself else { return }
+                self.sessionLog?.write("Trying the microphone again.")
+                self.startListening()
+                try? await Task.sleep(for: .seconds(5))
+                if self.isListening { return }
+            }
+        }
     }
 
     func stopListening() {
@@ -1389,6 +1447,11 @@ final class PilotController {
     /// Routes something the user said or typed. While Pilot works, a plain "stop" ends the job at
     /// once; anything else is sorted first, see `steer`.
     func handleSpeech(_ text: String, source: String, alsoHeard: String? = nil, aboutMessageKnown: Bool = false) {
+        // Skyfall's own message, read out by someone (or something) in the room, isn't the user's answer.
+        if source.hasPrefix("voice"), Self.readsOut(text, of: shownMessages.filter { Date().timeIntervalSince($0.at) < 90 }.map(\.text)) {
+            sessionLog?.write("Heard Skyfall's own message read out, so it was left alone: “\(text)”.")
+            return
+        }
         // Pilot's message is on screen, and they may only want it gone: that's done here, and whatever
         // Pilot is doing goes on. Passed on as words, "dismiss your latest message" stopped a job (18
         // December 2026). Jev answered that while they paused, so it's known by now.
@@ -1488,7 +1551,7 @@ final class PilotController {
     private func act(on said: String, source: String, alsoHeard: String?) async {
         // The one before it may have become a job.
         if isRunning { return handleSpeech(said, source: source, alsoHeard: alsoHeard) }
-        let heard = try? await voice.sentence.heard(said, orMaybe: alsoHeard)
+        var heard = try? await voice.sentence.heard(said, orMaybe: alsoHeard)
         guard !Task.isCancelled else { return }
         var text = said, other = alsoHeard
         if let heard, heard.otherIsRight, let alsoHeard {
@@ -1497,6 +1560,14 @@ final class PilotController {
             other = said
         }
         goesOnWithJob = heard?.goesOn
+        if isDictating, var dictated = heard {
+            let use = dictated.whileDictating(words: PilotEchoFilter.words(text).count)
+            if use != dictated.use {
+                sessionLog?.write("Dictating, so “\(text)” is typed, not taken as a request (\(dictated.why)).")
+                dictated.use = use
+                heard = dictated
+            }
+        }
         guard let heard, heard.use != .request else { return start(Self.request(text), source: source, alsoHeard: other, maySend: heard?.sends ?? false) }
         sessionLog?.write("Took “\(text)” as \(heard.use.rawValue) in \(heard.field?.app ?? "?") (\(heard.why))")
         if !showsTextField { releaseKeyboard() }
@@ -1515,6 +1586,7 @@ final class PilotController {
         guard !Task.isCancelled else { return }
         switch result {
         case .done:
+            if let pid = PilotWindows.frontApp?.processIdentifier { userWordsIn[pid] = Date() }
             sessionHistory.append("User: \(text)\nYou: \(heard.use == .words ? "typed that into \(heard.field?.app ?? "the text")." : "did that to the text in \(heard.field?.app ?? "the app").")")
             wroteLately.append(heard.use == .words ? "typed “\(text.prefix(60))”" : heard.use == .newLine ? "started a new line" : "changed the text as asked: “\(text.prefix(60))”")
             if wroteLately.count > 4 { wroteLately.removeFirst() }
@@ -1672,6 +1744,8 @@ final class PilotController {
     /// after a generous reading time. Hovering it keeps it up; new requests don't clear it.
     func presentBubble(_ bubble: PilotOverlayModel.Bubble) {
         trials?.note(.said(bubble.text))
+        shownMessages.removeAll { Date().timeIntervalSince($0.at) > 90 }
+        shownMessages.append((bubble.text, Date()))
         overlay.bubble = bubble
         let window = bubbleWindow ?? PilotBubbleWindow()
         if bubbleWindow == nil { bubbleWindow = window; applyCaptureHiding() }
@@ -1729,7 +1803,7 @@ final class PilotController {
     private func prepareLog() {
         let folder = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Logs/Skyfall", isDirectory: true)
         try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        logFile = folder.appendingPathComponent("pilot.log")
+        logFile = folder.appendingPathComponent("skyfall.log")
     }
 
     private func writeLog(_ text: String) {
@@ -1758,6 +1832,9 @@ extension PilotController: PilotRunContext {
         }
     }
 
+    /// More than this share of the screen changing is something showing, not just a spinner.
+    static let muchOfTheScreen: CGFloat = 0.015
+
     /// `wait N` means "until something happens, at most N ms". If the screen is still busy
     /// (a page loading), it ends once that settles. If it's already still, it waits for the
     /// next change (an opponent's move, a reply arriving) and ends right after it.
@@ -1782,7 +1859,17 @@ extension PilotController: PilotRunContext {
             // something that's still to come.
             limit = budget >= 3000 ? budget - settling : min(budget - settling, 1200)
         }
-        if await capture.waitForChange(since: Date(), timeout: .milliseconds(max(0, limit))) {
+        let waiting = Date()
+        if await capture.waitForChange(since: waiting, timeout: .milliseconds(max(0, limit))) {
+            // A spinner or a button lighting up is how a dialog or a page begins, not what it shows: what
+            // comes after it is given a moment more. A Save dialog was missed that way, and a file that was
+            // never saved was looked for for half a minute (18 December 2026).
+            if !capture.hasChangedMuch(since: waiting, share: Self.muchOfTheScreen) {
+                let more = clock.now + .milliseconds(min(1500, max(0, budget - (clock.now - start).milliseconds)))
+                while clock.now < more, !capture.hasChangedMuch(since: waiting, share: Self.muchOfTheScreen) {
+                    try? await Task.sleep(for: .milliseconds(50))
+                }
+            }
             let remaining = budget - (clock.now - start).milliseconds
             await capture.waitUntilSettled(quiet: .milliseconds(150), timeout: .milliseconds(max(200, min(remaining, 1500))))
             lastWaitEnd = "ended when the screen changed (\(capture.lastChangeDescription))"
@@ -2314,6 +2401,9 @@ extension PilotController: PilotDesk {
             result = PilotCommandResult(command: command, succeeded: false, detail: why, milliseconds: 0)
         } else if let trials, let why = await trials.holdsBack(command, at: { if case .point(let p) = $0 { frame.screenPoint(fromImagePoint: p) } else { nil } }) {
             result = PilotCommandResult(command: command, succeeded: false, detail: why, milliseconds: 0)
+        } else if let why = replacesUserWords(command) {
+            recorder?.note("Held back: \(why)")
+            result = PilotCommandResult(command: command, succeeded: false, detail: why, milliseconds: 0)
         } else if !maySend, await wouldSend(command, in: frame) {
             recorder?.note("Held back, since nobody asked for anything to be sent: \(command.summary)")
             result = PilotCommandResult(command: command, succeeded: false, detail: "Not done: that would or could send, post or order something, and the user hasn't asked for that. If it's for something else, click that instead. Otherwise leave it ready for them and finish.", milliseconds: 0)
@@ -2380,6 +2470,26 @@ extension PilotController: PilotDesk {
         let (text, key) = PilotSessionRecorder.describe(command, scene: PilotScene(appName: "", elements: []), frame: frame)
         recorder?.action(text, result: result, key: key)
         return result
+    }
+
+    /// Typing or pasting right after ⌘A, in an app where Skyfall typed the user's own words in the last
+    /// 20 minutes, replaces what they said. Dictated into a chat box, a line was lost that way (18 December
+    /// 2026). Held back once in a request, with the reason; done again, it's taken as meant.
+    private func replacesUserWords(_ command: PilotCommand) -> String? {
+        switch command {
+        case .key(let keys):
+            let pressed = keys.lowercased().split(separator: " ")
+            if pressed.contains("cmd+a") { selectedAllAt = Date() } else if !pressed.allSatisfy({ $0.hasPrefix("cmd+") }) { selectedAllAt = nil }
+            return nil
+        case .click, .drag: selectedAllAt = nil; return nil
+        case .type, .paste: break
+        default: return nil
+        }
+        defer { selectedAllAt = nil }
+        guard !replaceRefused, let selectedAllAt, Date().timeIntervalSince(selectedAllAt) < 5,
+              let pid = PilotWindows.frontApp?.processIdentifier, let wrote = userWordsIn[pid], Date().timeIntervalSince(wrote) < 1200 else { return nil }
+        replaceRefused = true
+        return "Not done: everything is selected in a box that holds words the user dictated, and this would replace them. Click at the end of their text and add to it instead, unless they asked for it to be replaced."
     }
 
     /// Whether this would send, post or pay for something. Nothing Pilot does may do that unless the
@@ -2897,43 +3007,76 @@ extension PilotController: PilotPresenting {
     private func draw(_ mark: PilotAnnotation, frame: PilotEncodedFrame, command: PilotCommand) async -> PilotCommandResult {
         let started = Date()
         func result(_ ok: Bool, _ detail: String) -> PilotCommandResult { .init(command: command, succeeded: ok, detail: detail, milliseconds: Int(Date().timeIntervalSince(started) * 1000)) }
-        func points(_ r: CGRect) -> CGRect {
-            let a = frame.screenPoint(fromImagePoint: r.origin), b = frame.screenPoint(fromImagePoint: CGPoint(x: r.maxX, y: r.maxY))
-            return CGRect(x: a.x, y: a.y, width: b.x - a.x, height: b.y - a.y)
-        }
         await beginShowing()
-        let display = overlay.displayBounds.isEmpty ? CGDisplayBounds(CGMainDisplayID()) : overlay.displayBounds
-        var thing: CGRect?, about = mark.about ?? ""
-        if let what = mark.what {
-            about = "“\(what)”"
-            if let jev { thing = try? await jev.locate(what) }
-            if thing == nil, mark.area == nil {
-                return result(false, jev == nil ? "Give its place in `area`." : "“\(what)” couldn't be found on the screen. Look, then name it as it looks, or give its place in `area`.")
-            }
-        }
-        if thing == nil, let area = mark.area {
-            thing = points(area)
-            if about.isEmpty { about = "the place \(PilotArranger.corners(area))" }
-        }
         let replacing = mark.replaces.flatMap { number in overlay.drawings.contains { $0.number == number } ? number : nil }
-        let taken = overlay.drawings.filter { $0.number != replacing }.map { PilotLayout.hitRect(for: $0.shape, label: $0.label) }
-        let shape: PilotScreenShape
+        if !overlay.drawings.contains(where: { $0.number > 0 }), pendingDrawings.isEmpty { nextDrawingNumber = 1 }
+        let number = replacing ?? nextDrawingNumber
+        if replacing == nil { nextDrawingNumber += 1 }
+        // Something named is looked for while the rest of the reply goes on, so a dozen labels are found
+        // at once instead of one after another (12 took 10.4 s, 18 December 2026).
+        if let what = mark.what, let jev {
+            let id = UUID()
+            let task = Task { @MainActor [weak self] () -> String? in
+                let found = try? await jev.locate(what)
+                guard let self else { return nil }
+                defer { self.pendingDrawings[id] = nil }
+                guard !Task.isCancelled else { return nil }
+                var why: String?
+                if let thing = found ?? mark.area.map({ self.points(of: $0, in: frame) }) {
+                    why = self.place(mark, around: thing, about: "“\(what)”", number: number, replacing: replacing, frame: frame, started: started).map { "#\(number) “\(what)”: \($0)" }
+                } else {
+                    why = "#\(number) “\(what)”"
+                }
+                if let why { self.drawingFailures.append(why) }
+                return why
+            }
+            pendingDrawings[id] = (number, task)
+            return result(true, "Drawing as #\(number), as soon as “\(what)” is found.")
+        }
+        let thing = mark.area.map { points(of: $0, in: frame) }
+        let about = mark.about ?? (mark.area.map { "the place \(PilotArranger.corners($0))" } ?? "")
+        if let why = place(mark, around: thing, about: about, number: number, replacing: replacing, frame: frame, started: started) {
+            if replacing == nil, nextDrawingNumber == number + 1 { nextDrawingNumber = number }
+            return result(false, why)
+        }
+        return result(true, "Drawn as #\(number).")
+    }
+
+    private func points(of r: CGRect, in frame: PilotEncodedFrame) -> CGRect {
+        let a = frame.screenPoint(fromImagePoint: r.origin), b = frame.screenPoint(fromImagePoint: CGPoint(x: r.maxX, y: r.maxY))
+        return CGRect(x: a.x, y: a.y, width: b.x - a.x, height: b.y - a.y)
+    }
+
+    /// Waits for drawings still being aimed, and says which couldn't be drawn.
+    func drawingsSettled() async -> [String] {
+        for pending in pendingDrawings.values { _ = await pending.task.value }
+        defer { drawingFailures = [] }
+        return drawingFailures
+    }
+
+    /// Puts a drawing on the screen. Returns why not, when it can't be.
+    private func place(_ mark: PilotAnnotation, around thing: CGRect?, about: String, number: Int, replacing: Int?, frame: PilotEncodedFrame, started: Date) -> String? {
+        let display = overlay.displayBounds.isEmpty ? CGDisplayBounds(CGMainDisplayID()) : overlay.displayBounds
+        var about = about
+        let taken = overlay.drawings.filter { $0.number != number }.map { PilotLayout.hitRect(for: $0.shape, label: $0.label) }
+        var shape: PilotScreenShape
+        var pointer: (from: CGPoint, to: CGPoint)?
         switch mark.kind {
         case .ring, .box:
-            guard let thing else { return result(false, "Say what it goes around.") }
+            guard let thing else { return "Say what it goes around." }
             shape = mark.kind == .ring ? .ring(PilotMarkLayout.ring(around: thing)) : .box(PilotMarkLayout.box(around: thing))
         case .arrow:
             let target = thing ?? mark.to.map { spot in let p = frame.screenPoint(fromImagePoint: spot); return CGRect(x: p.x - 1, y: p.y - 1, width: 2, height: 2) }
-            guard let target else { return result(false, "Say what it points at.") }
+            guard let target else { return "Say what it points at." }
             let from = mark.from.map { frame.screenPoint(fromImagePoint: $0) } ?? PilotMarkLayout.start(towards: target, on: display)
             shape = .arrow(from: from, to: PilotMarkLayout.tip(from: from, to: target))
             if about.isEmpty { about = "a spot" }
         case .line:
-            guard let from = mark.from, let to = mark.to else { return result(false, "A line needs `from` and `to`.") }
+            guard let from = mark.from, let to = mark.to else { return "A line needs `from` and `to`." }
             shape = .line(from: frame.screenPoint(fromImagePoint: from), to: frame.screenPoint(fromImagePoint: to))
             if about.isEmpty { about = "a spot" }
         case .label, .note:
-            guard let text = mark.text, let thing else { return result(false, "Say what it's about, or where it goes.") }
+            guard let text = mark.text, let thing else { return "Say what it's about, or where it goes." }
             let isLabel = mark.kind == .label
             let size = PilotMarkLayout.cardSize(text, fontSize: isLabel ? PilotMarkLayout.labelFont : PilotMarkLayout.noteFont, maxWidth: isLabel ? 260 : 340, bold: isLabel)
             // A note given only a place goes there; anything about a thing goes beside it.
@@ -2941,6 +3084,20 @@ extension PilotController: PilotPresenting {
                 shape = .card(PilotMarkLayout.place(size, beside: CGRect(x: thing.minX, y: thing.minY, width: 1, height: size.height), on: display, avoiding: [], sides: [.right]).offsetBy(dx: -PilotMarkLayout.gap, dy: 0))
             } else {
                 shape = .card(PilotMarkLayout.place(size, beside: thing, on: display, avoiding: taken, sides: isLabel ? [.above, .below, .right, .left] : [.right, .left, .below, .above]))
+            }
+        case .callout:
+            guard let text = mark.text, let thing else { return "Say what it's about." }
+            let size = PilotMarkLayout.cardSize(text, fontSize: PilotMarkLayout.labelFont, maxWidth: 240, bold: true)
+            let window = PilotWindows.list().first { !$0.putAside && $0.bounds.contains(CGPoint(x: thing.midX, y: thing.midY)) }?.bounds ?? thing
+            if let placed = PilotMarkLayout.callout(size, for: thing, window: window, on: display, avoiding: taken) {
+                shape = .card(placed.card)
+                pointer = (placed.from, placed.to)
+            } else {
+                // No room beside the window: next to the thing, with a short arrow.
+                let card = PilotMarkLayout.place(size, beside: thing, on: display, avoiding: taken, sides: [.right, .left, .below, .above])
+                shape = .card(card)
+                let from = CGPoint(x: card.midX < thing.midX ? card.maxX : card.minX, y: card.midY)
+                pointer = (from, PilotMarkLayout.tip(from: from, to: thing))
             }
         case .list:
             let size = PilotMarkLayout.listSize(title: mark.text, items: mark.items)
@@ -2954,19 +3111,17 @@ extension PilotController: PilotPresenting {
                 place = PilotMarkLayout.place(size, beside: CGRect(x: room.maxX - size.width - PilotMarkLayout.gap - 1, y: room.minY, width: 1, height: size.height), on: display, avoiding: taken, sides: [.right])
             }
             shape = .list(place, items: mark.items, ticked: mark.ticked)
-            if about.isEmpty { about = "" }
         }
-        if !overlay.drawings.contains(where: { $0.number > 0 }) { nextDrawingNumber = 1 }
-        let number = replacing ?? nextDrawingNumber
-        if replacing == nil { nextDrawingNumber += 1 }
-        let kept = [.label, .note, .list].contains(mark.kind) ? mark.text : nil
-        let drawing = PilotOverlayModel.Drawing(shape: shape, label: kept, start: Date(), number: number, ink: mark.ink, about: about, kind: mark.kind)
+        let kept = [.label, .note, .list, .callout].contains(mark.kind) ? mark.text : nil
+        var drawing = PilotOverlayModel.Drawing(shape: shape, label: kept, start: Date(), number: number, ink: mark.ink, about: about, kind: mark.kind)
+        drawing.pointerFrom = pointer?.from
+        drawing.pointerTo = pointer?.to
         if let index = overlay.drawings.firstIndex(where: { $0.number == number }) { overlay.drawings[index] = drawing } else { overlay.drawings.append(drawing) }
         if overlay.drawings.count > 30 { overlay.drawings.removeFirst() }
         startDrawingHover()
         let place = thing.map { " at " + PilotArranger.corners(pixels(of: $0)) } ?? ""
         recorder?.note("Drew #\(number) \(mark.kind.rawValue)\(place) in \(Int(Date().timeIntervalSince(started) * 1000)) ms")
-        return result(true, "Drawn as #\(number)" + (mark.what == nil ? "" : place) + ".")
+        return nil
     }
 
     /// Waits a set time on purpose, without ending the job: a time the user gave, or time to read. New words
@@ -3073,6 +3228,11 @@ extension PilotController: PilotPresenting {
 
     /// Takes drawings away by number, or all of them.
     private func erase(_ numbers: [Int], command: PilotCommand) -> PilotCommandResult {
+        // Ones still being aimed go too.
+        for (id, pending) in pendingDrawings where numbers.isEmpty || numbers.contains(pending.number) {
+            pending.task.cancel()
+            pendingDrawings[id] = nil
+        }
         let before = overlay.drawings.count
         if numbers.isEmpty { overlay.drawings.removeAll() } else { overlay.drawings.removeAll { numbers.contains($0.number) } }
         if overlay.drawings.isEmpty { stopDrawingHover() } else { hideClearButton() }

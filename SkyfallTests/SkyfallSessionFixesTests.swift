@@ -1,0 +1,89 @@
+import XCTest
+@testable import Skyfall
+
+/// What the first evening with Skyfall turned up (18 December 2026): words for Skyfall typed into text,
+/// dictation taken as a job, its own message heard as an answer, and labels that covered the window.
+final class SkyfallSessionFixesTests: XCTestCase {
+    func testSkyfallsNameIsHeard() {
+        XCTAssertTrue(PilotHeard.names(in: "Can you hear me, Skyfall?"))
+        XCTAssertTrue(PilotHeard.names(in: "hey sky fall open notes"))
+        XCTAssertFalse(PilotHeard.names(in: "The pilot said the sky is falling"))
+        XCTAssertFalse(PilotHeard.names(in: "Is this app that I'm looking at Claude?"))
+    }
+
+    func testWhatsSaidToSkyfallIsNeverTyped() {
+        // "Can you hear me, Skyfall?" in Notes: aside 0.62, typed.
+        XCTAssertEqual(PilotJev.use(order: 0.08, does: 0.02, line: 0, corrects: 0.02, aside: 0.62, about: 0.14, hands: 0.67, named: true, words: 5), .request)
+        // "Is this app that I'm looking at Claude?" in a chat box, asked of Skyfall.
+        XCTAssertEqual(PilotJev.use(order: 0.06, does: 0.02, line: 0.01, corrects: 0.04, aside: 0.34, about: 0.14, hands: 0.43, toMe: 0.85, words: 8), .request)
+        // A sentence for the reader stays text.
+        XCTAssertEqual(PilotJev.use(order: 0.05, does: 0.02, line: 0, corrects: 0, aside: 0.05, toMe: 0.1, words: 9), .words)
+        // A command about the text is still one, name or not.
+        XCTAssertEqual(PilotJev.use(order: 0.9, does: 0.05, line: 0.1, corrects: 0.1, aside: 0.05, named: true, words: 4), .edit)
+    }
+
+    func testDictationStaysDictation() {
+        let field = PilotField(app: "Claude", pid: 1, isInPage: true, isReadable: true)
+        // "Go through the logs of this session … provide me a report": for someone else, dictated.
+        var heard = PilotHeard(finished: 0.95, use: .request, field: field)
+        XCTAssertEqual(heard.whileDictating(words: 40), .words)
+        heard.named = true
+        XCTAssertEqual(heard.whileDictating(words: 40), .request)
+        heard.named = false
+        heard.sends = true
+        XCTAssertEqual(heard.whileDictating(words: 2), .request, "“send it” still sends")
+        XCTAssertEqual(heard.whileDictating(words: 12), .words)
+        heard.sends = false
+        heard.toMe = 0.95
+        XCTAssertEqual(heard.whileDictating(words: 6), .request)
+        // Commands about the text are left as they are.
+        let edit = PilotHeard(finished: 0.9, use: .edit, field: field)
+        XCTAssertEqual(edit.whileDictating(words: 3), .edit)
+    }
+
+    func testItsOwnMessageReadOutIsNotAnAnswer() {
+        let message = "I couldn't make out \"Collect the quote\" or \"Go back to court\", so I haven't done anything. What would you like me to do?"
+        XCTAssertTrue(PilotController.readsOut("I couldn't make out collect the clothes or go back to port, so I haven't done anything.", of: [message]))
+        XCTAssertFalse(PilotController.readsOut("Go back to Claude", of: [message]))
+        XCTAssertFalse(PilotController.readsOut("Open the newest video on the channel please", of: [message]))
+        XCTAssertFalse(PilotController.readsOut("I couldn't make out anything", of: []))
+    }
+
+    func testACalloutSitsOutsideTheWindowWithAnArrowToItsThing() throws {
+        let display = CGRect(x: 0, y: 0, width: 2240, height: 1260)
+        let window = CGRect(x: 600, y: 100, width: 1000, height: 900)
+        let button = CGRect(x: 640, y: 180, width: 40, height: 20)
+        let size = CGSize(width: 200, height: 30)
+        let first = try XCTUnwrap(PilotMarkLayout.callout(size, for: button, window: window, on: display, avoiding: []))
+        XCTAssertLessThanOrEqual(first.card.maxX, window.minX, "on the left, where the button is")
+        XCTAssertEqual(first.card.midY, button.midY, accuracy: 1, "level with it")
+        XCTAssertTrue(button.insetBy(dx: -12, dy: -12).contains(first.to))
+        // A second one about the next button down doesn't cover the first.
+        let next = CGRect(x: 640, y: 195, width: 40, height: 20)
+        let second = try XCTUnwrap(PilotMarkLayout.callout(size, for: next, window: window, on: display, avoiding: [first.card]))
+        XCTAssertFalse(second.card.intersects(first.card))
+        // Something on the right side goes to the right.
+        let right = try XCTUnwrap(PilotMarkLayout.callout(size, for: CGRect(x: 1500, y: 300, width: 30, height: 30), window: window, on: display, avoiding: []))
+        XCTAssertGreaterThanOrEqual(right.card.minX, window.maxX)
+        // A window filling the screen leaves no room.
+        XCTAssertNil(PilotMarkLayout.callout(size, for: button, window: display, on: display, avoiding: []))
+    }
+
+    func testCalloutsAreReadAndListed() throws {
+        let action = try PilotClaudeAction.read(APIToolCall(id: "1", name: "draw", arguments: #"{"shape": "callout", "what": "the New button", "text": "Starts a session"}"#)).get()
+        guard case .run(.mark(let mark), _) = action else { return XCTFail("\(action)") }
+        XCTAssertEqual(mark.kind, .callout)
+        XCTAssertEqual(mark.ink, .white)
+        guard case .failure = PilotClaudeAction.read(APIToolCall(id: "1", name: "draw", arguments: #"{"shape": "callout", "what": "the New button"}"#)) else { return XCTFail("a callout needs words") }
+        let listing = PilotMarkLayout.listing([PilotDrawn(number: 3, kind: .callout, about: "“the New button”", text: "Starts a session")])
+        XCTAssertTrue(listing.contains("#3 callout “Starts a session” pointing at “the New button”"))
+    }
+
+    @MainActor
+    func testSkyfallKnowsCalloutsAndGreetings() {
+        let draw = PilotClaudeBrain.tools(pauses: false, helped: true).first { $0.name == "draw" }
+        XCTAssertTrue(draw?.description.contains("callout") == true)
+        XCTAssertNotNil(PilotJev.questions(apps: [])["greets"])
+        XCTAssertNotNil(PilotJev.aboutTheText["to_me"])
+    }
+}

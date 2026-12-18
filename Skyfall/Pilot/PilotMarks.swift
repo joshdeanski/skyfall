@@ -24,6 +24,9 @@ enum PilotInk: String, CaseIterable, Equatable, Sendable {
 struct PilotAnnotation: Equatable, Sendable {
     enum Kind: String, CaseIterable, Equatable, Sendable {
         case ring, box, arrow, line, label, note, list
+        /// A label outside the window, with an arrow to the thing it's about. For explaining the parts
+        /// of a window: labels put beside small buttons covered each other and the window (18 December 2026).
+        case callout
     }
 
     var kind: Kind
@@ -124,6 +127,31 @@ enum PilotMarkLayout {
 
     enum Side { case right, left, below, above }
 
+    /// A callout's label: outside `window`, on the side nearer `thing` when there's room on the screen,
+    /// level with it or as near as the labels already there allow, with an arrow from the label to it.
+    /// nil when neither side of the window has room.
+    static func callout(_ size: CGSize, for thing: CGRect, window: CGRect, on display: CGRect, avoiding taken: [CGRect]) -> (card: CGRect, from: CGPoint, to: CGPoint)? {
+        let room = display.insetBy(dx: gap, dy: gap)
+        let left = window.minX - room.minX - gap, right = room.maxX - window.maxX - gap
+        let sides = (thing.midX < window.midX ? [true, false] : [false, true]).filter { ($0 ? left : right) >= size.width }
+        for onLeft in sides {
+            let x = onLeft ? window.minX - gap - size.width : window.maxX + gap
+            let level = thing.midY - size.height / 2
+            // Level with the thing, else the nearest free place above or below it.
+            let tries = (0..<60).flatMap { step -> [CGFloat] in
+                let offset = CGFloat(step) * (size.height / 2 + 2)
+                return step == 0 ? [level] : [level + offset, level - offset]
+            }
+            for y in tries {
+                let card = CGRect(x: x, y: y, width: size.width, height: size.height)
+                guard room.contains(card), !taken.contains(where: { $0.insetBy(dx: -3, dy: -3).intersects(card) }) else { continue }
+                let from = CGPoint(x: onLeft ? card.maxX + 2 : card.minX - 2, y: card.midY)
+                return (card, from, tip(from: from, to: thing))
+            }
+        }
+        return nil
+    }
+
     /// Where an arrow ends: just short of the thing's edge, on the way from `from`.
     static func tip(from: CGPoint, to thing: CGRect) -> CGPoint {
         let centre = CGPoint(x: thing.midX, y: thing.midY)
@@ -154,6 +182,7 @@ enum PilotMarkLayout {
             case .ring, .box: return "#\(d.number) \(d.kind.rawValue) around \(d.about)" + words
             case .arrow, .line: return "#\(d.number) \(d.kind.rawValue) to \(d.about)" + words
             case .label, .note, .list: return "#\(d.number) \(d.kind.rawValue)\(words)" + (d.about.isEmpty ? "" : " by \(d.about)")
+            case .callout: return "#\(d.number) callout\(words)" + (d.about.isEmpty ? "" : " pointing at \(d.about)")
             }
         }
         return "Drawn on the screen by you, until taken away with `erase`: " + drawn.map(one).joined(separator: "; ") + ". You don't see them in screenshots."

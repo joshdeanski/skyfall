@@ -65,6 +65,8 @@ protocol PilotDesk: PilotRunContext {
     var dictating: String? { get }
     /// Whether the request goes on with the job before it. nil when it isn't known.
     var goesOnWithJob: Bool? { get }
+    /// Waits for drawings still being aimed, and says which couldn't be drawn.
+    func drawingsSettled() async -> [String]
     /// The app in front, and its window's title.
     var inFront: String { get }
     /// What the other speech engine heard, when the two didn't agree on the request.
@@ -212,7 +214,7 @@ final class PilotClaudeBrain: PilotBrain {
                              : "Give the thing's place in `area`."
         return ToolDefinition(
             name: "draw",
-            description: "Draw over the screen to show or explain something to the user, without touching what's below: a ring or box around a thing, an arrow or line to it, a label or note beside it, or a list. Use it whenever they want to see where something is or what it does, or want something pointed out, circled, highlighted, marked, labelled or explained on screen. "
+            description: "Draw over the screen to show or explain something to the user, without touching what's below: a ring or box around a thing, an arrow or line to it, a label or note beside it, a callout (a label outside the window with an arrow to the thing: best for explaining several parts of a window, one each), or a list. Use it whenever they want to see where something is or what it does, or want something pointed out, circled, highlighted, marked, labelled or explained on screen. "
                 + finding + " Each drawing gets a number and stays until you `erase` it, so take away ones that no longer fit. You don't see your drawings in screenshots; you're told what's drawn. Draw several in one reply when there are several things to show.",
             parametersJSON: #"{"type": "object", "properties": {"shape": {"type": "string", "enum": [\#(shapes)]}, "what": {"type": "string", "description": "The thing it's about, as it looks on screen."}, "area": {"type": "array", "items": {"type": "number"}, "description": "[x0, y0, x1, y1] in screenshot pixels."}, "from": {"type": "array", "items": {"type": "number"}, "description": "[x, y]: where an arrow or line starts."}, "to": {"type": "array", "items": {"type": "number"}, "description": "[x, y]: where a line ends, or an arrow points when there's no `what`."}, "text": {"type": "string", "description": "A label's few words, a note's lines, or a list's title. Notes can have several lines."}, "items": {"type": "array", "items": {"type": "string"}, "description": "A list's items, in order."}, "ticked": {"type": "array", "items": {"type": "integer"}, "description": "Which items of a list are done, counted from 0."}, "colour": {"type": "string", "enum": [\#(inks)]}, "replaces": {"type": "integer", "description": "The number of one of your drawings that this one takes the place of, such as the same list with one more ticked."}}, "required": ["shape"]}"#
         )
@@ -434,6 +436,9 @@ final class PilotClaudeBrain: PilotBrain {
         var uselessReplies = 0
         // The last click, until it's known whether it registered.
         var unchecked: PilotClick?
+        // Where clicks went in this request. A second click on the same spot, such as a drawing tool
+        // picked again, may change nothing that shows.
+        var clickedAt: [CGPoint] = []
         // The last typing or drag, until something on screen has moved because of it.
         var unseen: String?
         var unconfirmed = 0
@@ -645,6 +650,12 @@ final class PilotClaudeBrain: PilotBrain {
                     }
                     // What it said on the way counts too: "I'll wait for the reply" with an empty `done`.
                     if dictation == nil, let why = try await stillToGo(message.isEmpty ? said : message) { return callOff(why) }
+                    // Drawings are aimed while the reply goes on: those that couldn't be are told before it ends.
+                    let missed = await desk.drawingsSettled()
+                    if !missed.isEmpty, !doubted {
+                        doubts += 1
+                        return callOff("Not drawn, as it couldn't be found: " + missed.joined(separator: "; ") + ". Look, then name it as it looks, or give its place in `area`.")
+                    }
                     finished = (message, dictation)
                     add(call, dictation == nil ? "OK" : "OK, writing down what they say from here on.")
                 case .success(.run(let wanted, let modifiers)):
@@ -680,10 +691,11 @@ final class PilotClaudeBrain: PilotBrain {
                         if case .drag = command { isDrag = true }
                         if isClick || isDrag {
                             unchecked = nil
-                            let moved = try await reacted(within: .milliseconds(600))
+                            let again = clickedAt.filter { hypot($0.x - last.point.x, $0.y - last.point.y) < 12 }.count >= 2
+                            let moved = again ? true : try await reacted(within: .milliseconds(600))
                             // A drag can follow a click on something that was already selected.
                             if isClick, !moved { return callOff() }
-                            if moved, let jev {
+                            if moved, !again, let jev {
                                 let window: PilotFrame
                                 if let click { window = click.window } else { window = try await desk.frontWindow() }
                                 checking = Task { try await jev.landed(last, now: window) }
@@ -709,6 +721,7 @@ final class PilotClaudeBrain: PilotBrain {
                     seen = false
                     asExpected = false
                     if result.succeeded { memory.pace.did(command, turn: turn) }
+                    if result.succeeded, isClick, let click { clickedAt.append(click.point) }
                     // A wait in between changes nothing about what the last action has to show for itself.
                     if case .wait = command {} else if case .hold = command {} else if case .watch = command {} else {
                         unchecked = result.succeeded && isClick ? click : nil
@@ -1181,7 +1194,7 @@ enum PilotClaudeAction: Equatable {
             mark.text = text("text").isEmpty ? nil : text("text")
             mark.items = (input["items"] as? [Any] ?? []).map { "\($0)" }.filter { !$0.isEmpty }
             mark.ticked = Set((numbers(input["ticked"]) ?? []).map { Int($0) })
-            mark.ink = PilotInk(rawValue: text("colour").lowercased()) ?? (kind == .label || kind == .note || kind == .list ? .white : .yellow)
+            mark.ink = PilotInk(rawValue: text("colour").lowercased()) ?? (kind == .label || kind == .note || kind == .list || kind == .callout ? .white : .yellow)
             mark.replaces = number(input["replaces"]).map { Int($0) }
             switch kind {
             case .ring, .box:
@@ -1190,7 +1203,7 @@ enum PilotClaudeAction: Equatable {
                 guard mark.what != nil || mark.to != nil || mark.area != nil else { throw Unreadable(reason: "Say what it points at, with `what` or `to`.") }
             case .line:
                 guard mark.from != nil, mark.to != nil else { throw Unreadable(reason: "A line needs `from` and `to`.") }
-            case .label, .note:
+            case .label, .note, .callout:
                 guard mark.text != nil else { throw Unreadable(reason: "`text` is missing.") }
                 guard mark.what != nil || mark.area != nil else { throw Unreadable(reason: "Say where it goes, with `what` it's about or `area`.") }
             case .list:

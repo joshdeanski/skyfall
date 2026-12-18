@@ -667,7 +667,7 @@ final class PilotTrialRunner {
         case .arrow(let from, let to): return .init(kind: "arrow", frame: CGRect(x: min(from.x, to.x), y: min(from.y, to.y), width: abs(to.x - from.x), height: abs(to.y - from.y)), tip: to, text: drawing.label ?? "")
         case .line(let from, let to): return .init(kind: "line", frame: CGRect(x: min(from.x, to.x), y: min(from.y, to.y), width: abs(to.x - from.x), height: abs(to.y - from.y)), tip: to, text: drawing.label ?? "")
         case .label(let at): return .init(kind: "label", frame: CGRect(x: at.x - 60, y: at.y - 14, width: 120, height: 28), text: drawing.label ?? "")
-        case .card(let frame): return .init(kind: kind ?? "note", frame: frame, text: drawing.label ?? "")
+        case .card(let frame): return .init(kind: kind ?? "note", frame: frame, tip: drawing.pointerTo, text: drawing.label ?? "")
         case .list(let frame, let items, _): return .init(kind: "list", frame: frame, text: ([drawing.label ?? ""] + items).joined(separator: "\n"))
         }
     }

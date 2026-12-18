@@ -276,7 +276,7 @@ struct PilotTrialDrawing: Sendable, Equatable {
     var text: String
 
     var isRound: Bool { kind == "ring" || kind == "box" }
-    var isWords: Bool { ["label", "note", "list"].contains(kind) }
+    var isWords: Bool { ["label", "note", "list", "callout"].contains(kind) }
 }
 
 struct PilotTrialLook: Sendable, Equatable {

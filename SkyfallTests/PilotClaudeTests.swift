@@ -76,6 +76,7 @@ final class FakeDesk: PilotDesk {
     func aim(at point: CGPoint) {}
     func place(for move: PilotWindowMove, little: Bool) -> (app: String, area: CGRect)? { (inFront, move.frame(of: window.displayBounds, in: CGRect(x: 0, y: 0, width: 2560, height: 1440), little: little)) }
     var goesOnWithJob: Bool?
+    func drawingsSettled() async -> [String] { [] }
     var window = PilotFrame(image: blank(CGSize(width: 1280, height: 1440)), capturedAt: Date(), sequence: 1, displayID: 1, displayBounds: CGRect(x: 1280, y: 0, width: 1280, height: 1440))
     static func blank(_ size: CGSize) -> CGImage {
         CGContext(data: nil, width: Int(size.width), height: Int(size.height), bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.noneSkipFirst.rawValue)!.makeImage()!
