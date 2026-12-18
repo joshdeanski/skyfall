@@ -120,6 +120,20 @@ final class PilotTrialStager {
         }
     }
 
+    /// The app a real-world task begins in, as the user would have it: nothing is opened in it.
+    private func putReal(_ app: String?) async throws {
+        let url: URL? = switch app {
+        case "browser": PilotDefaultApps.browserURL
+        case let id?: NSWorkspace.shared.urlForApplication(withBundleIdentifier: id)
+        case nil: NSWorkspace.shared.urlForApplication(withBundleIdentifier: "com.apple.finder")
+        }
+        guard let url else { throw Problem(what: "\(app ?? "Finder") isn't on this Mac") }
+        let configuration = NSWorkspace.OpenConfiguration()
+        configuration.activates = true
+        let opened = try await NSWorkspace.shared.openApplication(at: url, configuration: configuration)
+        try await wait(15, for: "\(opened.localizedName ?? "the app") to come forward") { PilotWindows.frontApp?.processIdentifier == opened.processIdentifier }
+    }
+
     func set(_ stage: PilotTrial.Stage, run: String) async throws {
         tabsBefore = await Self.tabs().map(\.title)
         windowsBefore = [:]
@@ -169,6 +183,8 @@ final class PilotTrialStager {
             windowBefore = await Task.detached { if case .success(let window) = PilotArranger.hold(pid, window: name) { window.frame } else { .zero } }.value
         case .note(let text):
             try await putNote(text, in: place)
+        case .real(let app):
+            try await putReal(app)
         case .page(let path):
             guard let url = URL(string: "http://127.0.0.1:\(port)/\(path)\(path.contains("?") ? "&" : "?")run=\(run)") else { throw Problem(what: "no such page") }
             pages.append(run)

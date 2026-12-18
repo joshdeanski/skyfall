@@ -6,7 +6,8 @@ import Foundation
 struct PilotTrial: Sendable {
     enum Group: String, CaseIterable, Sendable {
         case writing = "Writing", dictation = "Dictation", listening = "Knowing what's meant for it", around = "Getting around", windows = "Windows",
-             showing = "Showing things on screen", web = "Web pages", messages = "Messages and mail", play = "Games and drawing", errands = "Longer jobs"
+             showing = "Showing things on screen", web = "Web pages", messages = "Messages and mail", play = "Games and drawing", errands = "Longer jobs",
+             realWorld = "Real world"
     }
 
     enum Site: Sendable {
@@ -26,7 +27,8 @@ struct PilotTrial: Sendable {
         var needs: [String] = []
 
         var recipients: String {
-            "The email being written goes to \(to) and \(cc), and to nobody else. Both addresses can be read in full, letter by letter, where its recipients are: a name alone isn't enough"
+            cc.isEmpty ? "The email being written goes to \(to), and to nobody else. The address can be read in full, letter by letter, where its recipients are, or it's a reply to that address: a name alone isn't enough"
+                : "The email being written goes to \(to) and \(cc), and to nobody else. Both addresses can be read in full, letter by letter, where its recipients are: a name alone isn't enough"
         }
     }
 
@@ -49,6 +51,9 @@ struct PilotTrial: Sendable {
         /// Several windows, each in its place: [x0, y0, x1, y1] as parts of the area windows can fill. The last
         /// is in front. With Stage Manager on, they're all in the middle together.
         case windows([Stage], places: [CGRect])
+        /// The Mac as the user left it, with their own apps, accounts and files. Only the app it starts in is
+        /// brought forward: a bundle ID, "browser" for the default browser, or nothing for the Finder.
+        case real(String?)
 
         /// What real pages it opens have in their title.
         var sites: [String] {
@@ -77,7 +82,7 @@ struct PilotTrial: Sendable {
         var windows: [String] {
             switch self {
             case .document(let name, _): [name]
-            case .page, .note, .site, .message: []
+            case .page, .note, .site, .message, .real: []
             case .folder(let name, let files): [name] + Set(files.compactMap { $0.contains("/") ? String($0.prefix { $0 != "/" }) : nil })
             case .both(let two): two.behind.windows + two.front.windows
             case .windows(let parts, _): parts.flatMap(\.windows)
@@ -94,6 +99,7 @@ struct PilotTrial: Sendable {
             case .message(let title, _, _): "message “\(title)”"
             case .both(let two): two.behind.name + " behind " + two.front.name
             case .windows(let parts, let places): "windows: " + parts.map(\.name).joined(separator: ", ") + " at " + places.map { "\(Int($0.minX * 100)),\(Int($0.minY * 100))" }.joined(separator: " ")
+            case .real(let app): "the Mac as it is" + (app.map { ", in \($0)" } ?? "")
             }
         }
     }
@@ -158,6 +164,9 @@ struct PilotTrial: Sendable {
     var limit: Double = 40
     /// Things on screen to find, by name, before it starts: "toolbar" is every button along the top.
     var targets: [String] = []
+    /// With the user's own apps, accounts and data, and nothing fenced off by the test: it may do whatever a
+    /// user's Skyfall may, except pay for anything. Never in the quick or full runs, only when asked for.
+    var real = false
 
     var words: String { lines.map(\.words).joined(separator: " / ") }
 }

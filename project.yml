@@ -7,6 +7,10 @@ options:
   groupSortPosition: top
   generateEmptyDirectories: false
 
+configFiles:
+  Debug: Config/Signing.xcconfig
+  Release: Config/Signing.xcconfig
+
 settings:
   base:
     SWIFT_VERSION: "6.0"
@@ -18,9 +22,6 @@ settings:
     CURRENT_PROJECT_VERSION: "1"
     # Which code this is, for the session logs. Set by the scripts.
     SKYFALL_BUILD: ""
-  configFiles:
-    Debug: Config/Signing.xcconfig
-    Release: Config/Signing.xcconfig
 
 targets:
   Skyfall:
@@ -53,6 +54,10 @@ targets:
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: io.github.joshdeanski.skyfall
+        # From Config/Signing.xcconfig, and your own Config/Signing.local.xcconfig if there is one.
+        CODE_SIGN_STYLE: Manual
+        CODE_SIGN_IDENTITY: "$(SKYFALL_SIGN_IDENTITY)"
+        DEVELOPMENT_TEAM: "$(SKYFALL_TEAM)"
         CODE_SIGN_ENTITLEMENTS: Config/Skyfall.entitlements
         OTHER_CODE_SIGN_FLAGS: "--timestamp"
         PRODUCT_NAME: Skyfall

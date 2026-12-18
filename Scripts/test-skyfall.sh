@@ -78,7 +78,12 @@ BEFORE="$(ls -1 "$RESULTS" 2>/dev/null | grep '^20' | tail -1 || true)"
 echo "==> Testing: $WHAT, $TIMES time(s). Hands off the mouse."
 # Through `open`, so macOS sees Skyfall with Skyfall's own permissions. Started straight from a script
 # it would count as part of whatever runs the script, which has none.
-open -W "$APP" --args -pilotTest "$WHAT" -pilotTestTimes "$TIMES" -pilotTestQuit ${UNTOUCHED:-} -pilotNames "$NAMES" || true
+# SKYFALL_MODEL picks the Claude model for this run; SKYFALL_OWN_EMAILS (a@x.com,b@y.com) are the only
+# addresses a real-world task may send to. Neither is stored anywhere.
+EXTRA=()
+[ -n "${SKYFALL_MODEL:-}" ] && EXTRA+=(-pilotModel "$SKYFALL_MODEL")
+[ -n "${SKYFALL_OWN_EMAILS:-}" ] && EXTRA+=(-ownEmails "$SKYFALL_OWN_EMAILS")
+open -W "$APP" --args -pilotTest "$WHAT" -pilotTestTimes "$TIMES" -pilotTestQuit ${UNTOUCHED:-} -pilotNames "$NAMES" "${EXTRA[@]}" || true
 date +%s > "$ROOT/.build/last-test"
 # Give the user's own copy back.
 [ -z "$WAS" ] || open "$WAS"

@@ -631,6 +631,9 @@ final class PilotController {
         PilotLagLog.returned()
     }
 
+    /// The Claude model doing the work: the one in Settings, or for a test run, `-pilotModel <id>`.
+    var claudeModel: String { UserDefaults.standard.string(forKey: "pilotModel") ?? settings.claudeModel }
+
     /// Hidden this long, Skyfall lets its windows go. A menu bar app waits all day, and they're made
     /// again in a moment the next time it opens.
     static let idleRelease: Duration = .seconds(180)
@@ -1059,7 +1062,7 @@ final class PilotController {
         guard let store else { return .failure(.message("Skyfall isn't ready yet.")) }
         guard let provider = claudeProvider else { return .failure(.message("Add your Anthropic API key in Skyfall's Settings.")) }
         return .success(PilotClaudeBrain(configuration: .init(
-            provider: provider, modelID: settings.claudeModel, apiKey: store.apiKey(for: provider.id),
+            provider: provider, modelID: claudeModel, apiKey: store.apiKey(for: provider.id),
             headers: store.headers(for: provider.id)
         ), desk: self, jev: sorter, jevGoesFirst: !isAnswering, memory: memory))
     }
@@ -1081,7 +1084,7 @@ final class PilotController {
     }
 
     func brainDescription() -> String {
-        "\(settings.claudeModel) · Jev \(PilotSecrets.typeSafeKey.isEmpty ? "off (no key)" : "on")"
+        "\(claudeModel) · Jev \(PilotSecrets.typeSafeKey.isEmpty ? "off (no key)" : "on")"
     }
 
     // MARK: Session log
@@ -1661,7 +1664,7 @@ final class PilotController {
         }
         scribe.ask = { [weak self] question in
             guard let self, let provider = self.claudeProvider, let store = self.store else { return AsyncThrowingStream { $0.finish() } }
-            let model = self.settings.claudeModel
+            let model = self.claudeModel
             let request = PilotWriter.request(question, model: model, provider: provider, apiKey: store.apiKey(for: provider.id), headers: store.headers(for: provider.id))
             return PilotScribe.words(of: request, from: PilotClaudeBrain.sharedClient, within: .seconds(8)) { self.recorder?.usage($0, model: model) }
         }

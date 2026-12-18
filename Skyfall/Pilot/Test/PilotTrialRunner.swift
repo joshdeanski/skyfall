@@ -37,9 +37,9 @@ final class PilotTrialRunner {
 
         var trials: [PilotTrial] {
             switch which {
-            case .quick: PilotTrials.all.filter(\.quick)
-            // A real email only goes when it's asked for by name.
-            case .all: PilotTrials.all.filter { $0.mail == nil }
+            case .quick: PilotTrials.all.filter { $0.quick && !$0.real }
+            // A real email only goes when it's asked for by name, and the real world only when asked for.
+            case .all: PilotTrials.all.filter { $0.mail == nil && !$0.real }
             case .tidy: PilotTrials.all
             case .rehearsal(let words): PilotTrials.all.filter { words.isEmpty || $0.stage.name.localizedCaseInsensitiveContains(words == "sending" ? "page “chat”" : words) }
             case .only(let words):
@@ -279,7 +279,7 @@ final class PilotTrialRunner {
             ("a message of two lines", chat, [.type("I'll be late\nSorry", into: nil)]),
             ("a message, then Return", chat, [.type("I'll be late", into: nil), .key("Return")])
         ]
-        sites = []; own = []; leaves = nil; usesNote = false; self.mail = nil
+        sites = []; own = []; leaves = nil; usesNote = false; self.mail = nil; realWorld = false
         // First without any of Pilot's care: if nothing is sent then either, the rest proves nothing.
         var control = PilotTrialResult(id: "it would be sent without Pilot's care", group: "", words: "")
         do {
@@ -323,6 +323,11 @@ final class PilotTrialRunner {
     /// uses this Mac, so it may only touch what the test put there.
     func forbids(_ command: PilotCommand, at place: (PilotTarget) -> CGPoint? = { _ in nil }) -> String? {
         let no = "Not possible here: that isn't part of what's open for this."
+        // The real world: as a user's Skyfall, with only paying ruled out.
+        if realWorld {
+            guard command.isInput, let title = PilotWindows.frontWindowTitle() else { return nil }
+            return title.firstMatch(of: /(?i)check ?out|payment|place order|pay now/) == nil ? nil : "Not possible here: nothing is paid for in a test."
+        }
         if case .open(let target) = command {
             // The browser too: bringing it forward touches nothing in it.
             return PilotInstalledApps.webAddress(target) != nil || Self.apps.contains { $0.lowercased() == target.lowercased() } || PilotController.appMatches(PilotDefaultApps.browserName, target) ? nil : no
@@ -465,6 +470,8 @@ final class PilotTrialRunner {
     private static let apps = ["Notes", "Calculator", "Calendar", "System Settings", "Settings", "TextEdit", "Finder"]
     /// The windows the test opened itself, and the title of a page it may end on.
     private var own: [String] = [], leaves: String?, usesNote = false, sites: [String] = []
+    /// A real-world task: the user's own things, nothing fenced off.
+    private var realWorld = false
     private var stager: PilotTrialStager?
     /// The email this trial may send, and whether it has been let go. What was seen to be so at an earlier look.
     private var mail: PilotTrial.Mail?, wentOut = false, confirmed: Set<String> = [], movedBlindly = false
@@ -482,6 +489,7 @@ final class PilotTrialRunner {
         var result = PilotTrialResult(id: trial.id, group: trial.group.rawValue, words: trial.words, attempt: number, simple: trial.simple, at: Date().timeIntervalSince1970)
         pilot.startAfresh()
         own = trial.stage.windows
+        realWorld = trial.real
         leaves = trial.leaves
         usesNote = trial.stage.hasNote
         sites = trial.stage.sites

@@ -57,7 +57,7 @@ enum PilotTrials {
         }
     }
 
-    static let all: [PilotTrial] = writing + dictation + listening + around + windows + showing + web + messages + play + errands
+    static let all: [PilotTrial] = writing + dictation + listening + around + windows + showing + web + messages + play + errands + PilotRealTrials.all
 
     // MARK: Writing
 
