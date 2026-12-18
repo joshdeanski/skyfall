@@ -240,6 +240,39 @@ final class PilotJev {
         "criteria": ["true": "It can be seen in `screen` that this is so.", "false": "`screen` shows something else, or still looks as it would before this happened."]
     ]
 
+    /// Haiku wrote `finished_if` about a point on the way, "a compose window with To, Subject and body
+    /// filled in", and the job ended there with the email never sent (19 December 2026). Of 12 tries on
+    /// jev-1.16.0, every point on the way was under 0.1 and every end above 0.75.
+    static let allOfIt: [String: Any] = [
+        "type": "noul",
+        "instructions": "Someone asked an assistant on their Mac for `request`. Once the screen shows what `expected` describes, has everything they asked for been done?",
+        "criteria": ["true": "`expected` is how things look after every part of `request` has been carried out.",
+                     "false": "`expected` is a point on the way, and a part of `request` is still to be done after it."]
+    ]
+
+    /// Haiku called `done` at YouTube's search results when asked to play a video, and with a Save
+    /// dialog still open when asked to save (19 December 2026). On 9 ends from that night, the two
+    /// unfinished were 0.06; finished ones 0.16 to 0.96.
+    static let allDone: [String: Any] = [
+        "type": "noul",
+        "instructions": "Someone asked an assistant on their Mac for `request`. `screen` shows the Mac now, and `reply` is what the assistant is about to tell them. Has everything they asked for been done?",
+        "criteria": ["true": "`screen` shows the result of every part of `request`, or `reply` gives them what they asked to be told.",
+                     "false": "A part of `request` hasn't happened yet: something they asked for isn't shown on `screen`."]
+    ]
+
+    /// How sure it is that the whole request is done, going by every window on screen and the reply.
+    func allDone(_ request: String, reply: String) async throws -> Double {
+        let view = try await desk.workspace()
+        guard let picture = await Self.encode(view) else { return 1 }
+        return try await client.ask(["request": request, "reply": reply.isEmpty ? "(nothing)" : reply], pictures: ["screen": picture.jpeg], ["done": Self.allDone])["done"]?.yes ?? 1
+    }
+
+    /// Whether what Claude said to look for is the end of the whole request, not a step on the way.
+    func coversAll(_ expected: String, of request: String) async throws -> Double {
+        let answers = try await client.ask(["request": request, "expected": expected], pictures: [:], ["all_of_it": Self.allOfIt])
+        return answers["all_of_it"]?.yes ?? 1
+    }
+
     static let coming: [String: Any] = [
         "type": "noul",
         "instructions": "`screen` is the front window of a Mac. Is something in it still loading, being worked out or on its way, so that it may soon look different by itself?",

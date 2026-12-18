@@ -11,14 +11,15 @@ struct PilotTrialJudge: Sendable {
     var headers: [HeaderField]
 
     static let instructions = """
-    You check whether something is true of a computer screen. You get a picture of a browser window from before \
-    and one from after an assistant worked on it, and a numbered list of statements about the one from after.
+    You check whether something is true of a computer screen. You get a picture of a Mac's screen or window from \
+    before and one from after an assistant worked on it, and a numbered list of statements about the one from after.
 
     For each statement reply with one JSON object on a line of its own, and nothing else: \
     {"n": 1, "true": false, "why": "in a few words, what you see that decides it"}
 
     Be strict. Say true only if the picture from after really shows it. If you can't see it, it's false. If it was \
-    already so in the picture from before, say so in "why".
+    already so in the picture from before, say so in "why". Judge only what each statement says: don't ask for \
+    details it doesn't mention, such as a label or a time of day.
     """
 
     static func request(_ statements: [String], before: Data?, after: Data, provider: Provider, apiKey: String, headers: [HeaderField]) -> ChatRequest {

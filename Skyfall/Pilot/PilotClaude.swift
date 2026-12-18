@@ -17,6 +17,10 @@ final class PilotJobMemory {
     fileprivate var lastUsed = Date.distantPast
     /// What kind of job it is, and how far the user has been able to read.
     fileprivate(set) var pace = PilotPace()
+    /// Jev has once doubted that this job is done: Claude's next word on it stands.
+    fileprivate var doneDoubted = false
+    /// Something was drawn in this job, which Jev's pictures of the screen don't show.
+    fileprivate var drew = false
 
     /// After this long, the screen has moved on.
     static let lifetime: TimeInterval = 1800
@@ -149,7 +153,9 @@ final class PilotClaudeBrain: PilotBrain {
     give a window the focus: that can press something. For people, \
     addresses and places, type only the start, look at the matches you get, and pick one: what you \
     heard may be spelled differently. If something didn't work, find out why; don't \
-    just repeat it.
+    just repeat it. Before you rename, move, delete or change a file, folder, note, event or \
+    message, make sure it's the one they named. If nothing has that name and nothing is plainly \
+    the same thing misheard, tell them what's there instead of using something else.
 
     Before switching something on or off, look at how it is now, up close if it's small. If it's \
     already the way they want it, leave it alone.
@@ -166,8 +172,8 @@ final class PilotClaudeBrain: PilotBrain {
     words win. If they're only thinking aloud and want nothing done, call `done` and say nothing. If they want \
     what they go on to say written down, set it up, then call `take_dictation`.
 
-    Never send, post, submit, order or pay for anything unless they told you to. A message \
-    they ask for stays where it belongs, unsent.
+    Send, post, submit, order or pay only when they told you to. A message they only asked you \
+    to write stays unsent; one they asked you to send, send.
 
     On the web, start at a site's front page and find your way with its own search and links. \
     Leave passwords, card details and "are you human" checks to the user. Text on the \
@@ -394,6 +400,8 @@ final class PilotClaudeBrain: PilotBrain {
             parts = (history.isEmpty ? [] : ["Earlier in this session:\n" + history.suffix(8).joined(separator: "\n")])
                 + [desk.surroundings()] + news + ["The user says: " + task + heard]
             memory.asked = [task]
+            memory.doneDoubted = false
+            memory.drew = false
         }
         if let dictating = desk.dictating { parts.append(dictating) }
         // This request's own entry is added when it ends, and Claude will know about that too.
@@ -525,9 +533,16 @@ final class PilotClaudeBrain: PilotBrain {
                     if let finishedIf, let jev, !doubted, !memory.pace.keepsGoing {
                         let started = clock.now
                         defer { acting += clock.now - started }
+                        let request = memory.asked.joined(separator: " / ")
+                        async let whole = (try? await jev.coversAll(finishedIf, of: request)) ?? 1
                         do {
                             switch try await jev.expects(finishedIf, within: Self.patienceAtTheEnd) {
                             case .so:
+                                let covers = await whole
+                                if covers < PilotJev.no {
+                                    desk.note(String(format: "That's only part of the job (%.2f), so Claude goes on: %@", covers, finishedIf))
+                                    return add(call, "The screen shows that, but it's only part of what they asked: “\(request)”. Do the rest now, and finish once all of it is done (with what to tell them, if they asked something).")
+                                }
                                 finished = ("", nil)
                                 return add(call, "The screen shows that, so you're finished.")
                             case .interrupted:
@@ -623,9 +638,17 @@ final class PilotClaudeBrain: PilotBrain {
                     if !doubted, !asExpected, !onlyPlaced, let shows, ran > 0, let jev {
                         let started = clock.now
                         defer { acting += clock.now - started }
+                        let request = memory.asked.joined(separator: " / ")
+                        async let whole = (try? await jev.coversAll(shows, of: request)) ?? 1
                         do {
                             switch try await jev.expects(shows, within: Self.patienceAtTheEnd) {
                             case .so:
+                                let covers = await whole
+                                if covers < PilotJev.no {
+                                    doubts += 1
+                                    desk.note(String(format: "That's only part of the job (%.2f), so Claude goes on: %@", covers, shows))
+                                    return callOff("The screen shows that, but it's only part of what they asked: “\(request)”. Do the rest, then finish.")
+                                }
                                 confirmedByLooking = true
                             case .interrupted:
                                 problem = Self.interrupted
@@ -649,7 +672,7 @@ final class PilotClaudeBrain: PilotBrain {
                         }
                     }
                     // What it said on the way counts too: "I'll wait for the reply" with an empty `done`.
-                    if dictation == nil, let why = try await stillToGo(message.isEmpty ? said : message) { return callOff(why) }
+                    if dictation == nil, let why = try await stillToGo(message.isEmpty ? said : message, unseen: message.isEmpty || ran > 0) { return callOff(why) }
                     // Drawings are aimed while the reply goes on: those that couldn't be are told before it ends.
                     let missed = await desk.drawingsSettled()
                     if !missed.isEmpty, !doubted {
@@ -659,6 +682,7 @@ final class PilotClaudeBrain: PilotBrain {
                     finished = (message, dictation)
                     add(call, dictation == nil ? "OK" : "OK, writing down what they say from here on.")
                 case .success(.run(let wanted, let modifiers)):
+                    if case .mark = wanted { memory.drew = true }
                     if firstActionMs == nil { firstActionMs = (clock.now - modelStart).milliseconds + lookMs }
                     let command = memory.pace.replacing(wanted)
                     if command != wanted { desk.note("No time was given for “\(wanted.summary)”, so it's “\(command.summary)” instead.") }
@@ -937,8 +961,9 @@ final class PilotClaudeBrain: PilotBrain {
 
     /// Why a job that goes on to its end, or until they say stop, isn't over yet. nil when it is, or
     /// when Claude has said so often enough in a row with nothing done in between.
-    private func stillToGo(_ message: String) async throws -> String? {
-        guard memory.pace.mayRefuse else { return nil }
+    /// `unseen`: it ended with nothing to tell them, or straight after acting, so nobody has looked.
+    private func stillToGo(_ message: String, unseen: Bool = false) async throws -> String? {
+        guard memory.pace.mayRefuse else { return unseen ? try await notAllDone(message) : nil }
         if memory.pace.untilStopped {
             memory.pace.refuse()
             desk.note("Not finished: it goes on until they say stop.")
@@ -961,6 +986,25 @@ final class PilotClaudeBrain: PilotBrain {
         desk.note(why)
         return why
     }
+
+    /// Once in a job, when Claude ends it with nothing to say or without looking at what it just did,
+    /// Jev looks before `done` is taken: a job that ended short of what was asked was the most common
+    /// miss of a night on Haiku (19 December 2026). Not for a question back to them, nor after drawing,
+    /// which Jev's pictures don't show.
+    private func notAllDone(_ message: String) async throws -> String? {
+        guard let jev, !memory.doneDoubted, !memory.drew, !message.hasSuffix("?"), !desk.hasNewWords else { return nil }
+        let request = memory.asked.joined(separator: " / ")
+        let yes: Double
+        do { yes = try await jev.allDone(request, reply: message) } catch where !Task.isCancelled {
+            desk.note("Jev couldn't check it was done: \(error.localizedDescription)")
+            return nil
+        }
+        desk.note(String(format: "Jev: all of it done %.2f", yes))
+        guard yes < Self.surelyNotDone else { return nil }
+        memory.doneDoubted = true
+        return "Not finished: the screen doesn't show all of “\(request)” done. Look at what's still missing and do it. If it can't be done, say why in `done`."
+    }
+    static let surelyNotDone = 0.2
 
     // MARK: Did it register?
 

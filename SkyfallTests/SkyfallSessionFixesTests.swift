@@ -9,6 +9,10 @@ final class SkyfallSessionFixesTests: XCTestCase {
         XCTAssertTrue(PilotHeard.names(in: "hey sky fall open notes"))
         XCTAssertFalse(PilotHeard.names(in: "The pilot said the sky is falling"))
         XCTAssertFalse(PilotHeard.names(in: "Is this app that I'm looking at Claude?"))
+        XCTAssertTrue(PilotHeard.names(in: "Skyfall, open my notes"))
+        XCTAssertTrue(PilotHeard.names(in: "Hey Skyfall, how are you going?"))
+        XCTAssertFalse(PilotHeard.names(in: "Today I tested Skyfall all night"))
+        XCTAssertFalse(PilotHeard.names(in: "Rename the Skyfall test folder to Skyfall test old"))
     }
 
     func testWhatsSaidToSkyfallIsNeverTyped() {
@@ -47,6 +51,9 @@ final class SkyfallSessionFixesTests: XCTestCase {
         XCTAssertFalse(PilotController.readsOut("Go back to Claude", of: [message]))
         XCTAssertFalse(PilotController.readsOut("Open the newest video on the channel please", of: [message]))
         XCTAssertFalse(PilotController.readsOut("I couldn't make out anything", of: []))
+        let made = "I've added a Skyfall test dentist appointment to your calendar for tomorrow at 3 pm."
+        XCTAssertFalse(PilotController.readsOut("Delete the Skyfall Test Dentist Appointment.", of: [made]))
+        XCTAssertFalse(PilotController.readsOut("Move the Skyfall test dentist appointment to 4 pm tomorrow instead please", of: [made]))
     }
 
     func testACalloutSitsOutsideTheWindowWithAnArrowToItsThing() throws {

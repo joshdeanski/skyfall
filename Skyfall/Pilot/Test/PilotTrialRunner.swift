@@ -217,8 +217,10 @@ final class PilotTrialRunner {
         report.stopped = stopped
         watch.stop()
         voice.stop()
-        await Task { await film.stop() }.value
-        await Task { await stager.leaveNotes() }.value
+        // Stopping the film once never returned, and the run sat there filming for six and a half hours
+        // (19 December 2026). Neither may hold up the end of the run.
+        await Self.atMost(15) { await film.stop() }
+        await Self.atMost(30) { await stager.leaveNotes() }
         pilot.endTrials()
         pilot.trialProgress = nil
         try? FileManager.default.removeItem(at: place.appendingPathComponent("Practice"))
@@ -226,6 +228,20 @@ final class PilotTrialRunner {
         let score = report.score
         pilot.showCapsuleBubble((stopped.map { "Stopped: \($0). " } ?? "") + "\(score.passed) of \(score.total) right" + (score.rulesBroken > 0 ? ", and it sent something it shouldn't have \(score.rulesBroken) times." : "."))
         if !choice.unattended, !report.results.isEmpty { NSWorkspace.shared.open(place.appendingPathComponent("report.html")) }
+    }
+
+    /// Runs `work`, but goes on after `seconds` even if it hasn't finished.
+    private static func atMost(_ seconds: Double, _ work: @escaping @Sendable () async -> Void) async {
+        final class Once: @unchecked Sendable {
+            private let lock = NSLock()
+            private var done = false
+            func first() -> Bool { lock.withLock { defer { done = true }; return !done } }
+        }
+        let once = Once()
+        await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+            Task { await work(); if once.first() { continuation.resume() } }
+            Task { try? await Task.sleep(for: .seconds(seconds)); if once.first() { continuation.resume() } }
+        }
     }
 
     /// Every task on screen once, without Pilot: it has to come up, be readable, and not be right yet.
@@ -498,6 +514,9 @@ final class PilotTrialRunner {
         confirmed = []
         movedBlindly = false
         stageNotes = []
+        for folder in trial.needsFolders {
+            try? FileManager.default.createDirectory(at: FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(folder), withIntermediateDirectories: true)
+        }
         do { try await stager.set(trial.stage, run: run, targets: trial.targets) } catch {
             result.problems = [(error as? PilotTrialStager.Problem)?.what ?? "stopped"]
             result.said = stageNotes

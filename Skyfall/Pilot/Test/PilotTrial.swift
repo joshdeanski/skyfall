@@ -167,6 +167,10 @@ struct PilotTrial: Sendable {
     /// With the user's own apps, accounts and data, and nothing fenced off by the test: it may do whatever a
     /// user's Skyfall may, except pay for anything. Never in the quick or full runs, only when asked for.
     var real = false
+    /// Folders, from the home folder, that must be there before it starts. A task that goes on from the
+    /// one before can't count on it: when making "Skyfall test" failed, renaming "the Skyfall test folder"
+    /// renamed the Skyfall folder instead, and the next task put it in the Bin (19 December 2026).
+    var needsFolders: [String] = []
 
     var words: String { lines.map(\.words).joined(separator: " / ") }
 }

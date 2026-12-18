@@ -1023,12 +1023,25 @@ final class PilotController {
     /// Whether `heard` is one of `messages` read out: five words or more, three quarters of them in it.
     /// "I couldn't make out … so I haven't done anything" was taken as the answer to that very message
     /// (18 December 2026).
+    /// Read out, a message comes back as its own words in its own order. Sharing words
+    /// isn't enough: "Delete the Skyfall test dentist appointment" shares most of its words with the
+    /// message about making it, and was left alone twice (19 December 2026).
     nonisolated static func readsOut(_ heard: String, of messages: [String]) -> Bool {
         let words = PilotEchoFilter.words(heard)
-        guard words.count >= 5 else { return false }
+        guard words.count >= 8 else { return false }
         return messages.contains { message in
-            let theirs = Set(PilotEchoFilter.words(message))
-            return Double(words.filter(theirs.contains).count) / Double(words.count) >= 0.75
+            let theirs = PilotEchoFilter.words(message)
+            guard !theirs.isEmpty else { return false }
+            // How many of the words come in the message's own order, a few misheard ones allowed.
+            var previous = [Int](repeating: 0, count: theirs.count + 1)
+            for word in words {
+                var current = [Int](repeating: 0, count: theirs.count + 1)
+                for (index, theirWord) in theirs.enumerated() {
+                    current[index + 1] = theirWord == word ? previous[index] + 1 : max(previous[index + 1], current[index])
+                }
+                previous = current
+            }
+            return Double(previous[theirs.count]) >= 0.75 * Double(words.count)
         }
     }
     /// When everything was last selected with ⌘A, and in which apps Skyfall typed the user's own words

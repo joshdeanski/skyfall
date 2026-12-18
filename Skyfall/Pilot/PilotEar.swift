@@ -181,7 +181,7 @@ struct PilotHeard: Equatable, Sendable {
     var toldHow = false
     /// How sure it is that it was said to Skyfall itself, not meant for the text.
     var toMe = 0.0
-    /// It calls Skyfall by its name.
+    /// It speaks to Skyfall by its name.
     var named = false
     /// The answers behind it, for the log.
     var why = ""
@@ -190,11 +190,23 @@ struct PilotHeard: Equatable, Sendable {
     /// was typed into a note (18 December 2026).
     static let names: Set<String> = ["skyfall", "sky fall"]
 
+    /// Words that only lead up to a name: "Hey Skyfall", "OK Skyfall".
+    static let greetings: Set<String> = ["hey", "hi", "hello", "ok", "okay", "so", "and", "oh", "um", "yo"]
+
+    /// Only when the name is said to Skyfall, at the start or the end. In the middle it's talk about it:
+    /// "Today I tested Skyfall all night", dictated into a note, went to Skyfall as a job (19 December 2026).
     static func names(in said: String) -> Bool {
         let plain = said.lowercased().replacingOccurrences(of: #"[^a-z ]"#, with: " ", options: .regularExpression)
-        let words = plain.split(separator: " ").map(String.init)
-        let pairs = zip(words, words.dropFirst()).map { "\($0) \($1)" }
-        return !names.isDisjoint(with: words) || !names.isDisjoint(with: pairs)
+        var words = plain.split(separator: " ").map(String.init)
+        // "sky fall" heard as two words counts as one.
+        var index = 0
+        while index + 1 < words.count {
+            if names.contains(words[index] + " " + words[index + 1]) { words.replaceSubrange(index...index + 1, with: ["skyfall"]) }
+            index += 1
+        }
+        guard let first = words.firstIndex(where: names.contains) else { return false }
+        if words[..<first].allSatisfy(greetings.contains) { return true }
+        return words.last.map(names.contains) ?? false
     }
 
     /// While dictating, what's said is for the text unless it plainly isn't: Skyfall's name, a short

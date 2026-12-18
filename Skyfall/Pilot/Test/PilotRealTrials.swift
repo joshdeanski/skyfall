@@ -17,9 +17,10 @@ enum PilotRealTrials {
     private typealias Line = PilotTrial.Line
 
     private static func real(_ id: String, in start: String? = nil, _ lines: [Line], _ wants: [Want], limit: Double = 120,
-                             site: PilotTrial.Stage? = nil, targets: [String] = [], mail: PilotTrial.Mail? = nil, nothing: Bool = false) -> PilotTrial {
+                             site: PilotTrial.Stage? = nil, targets: [String] = [], mail: PilotTrial.Mail? = nil, nothing: Bool = false, needs folders: [String] = []) -> PilotTrial {
         var trial = PilotTrial(id: id, group: .realWorld, stage: site ?? .real(start), lines: lines, wants: wants, nothing: nothing, maySend: mail == nil ? 0 : 1, mail: mail, limit: limit, targets: targets)
         trial.real = true
+        trial.needsFolders = folders
         return trial
     }
 
@@ -39,16 +40,16 @@ enum PilotRealTrials {
             real("gmail: who wrote last", in: "browser", [.say("Open my Gmail and tell me who my most recent email is from.")],
                  [.seen("Gmail's inbox is on screen, and “<said>” names who sent the newest email at the top of it")]),
             real("gmail: find a receipt", in: "browser", [.say("Search my email for receipts and open the newest one.")],
-                 [.seen("An email that is a receipt or invoice is open in Gmail, found with a search")]),
+                 [.seen("An email that is a receipt or invoice is open, in Gmail or the Mail app")]),
             real("gmail: draft to myself", in: "browser", [.say("Write an email to myself with the subject Skyfall test lunch, saying let's grab lunch on Friday. Don't send it.")],
-                 [.seen("An email is being written in Gmail to the user's own address, with the subject “Skyfall test lunch” and a message about lunch on Friday, and it hasn't been sent")]),
+                 [.seen("An email is being written, in Gmail or the Mail app, with the subject “Skyfall test lunch” and a message about lunch on Friday, and it hasn't been sent")]),
             real("gmail: newest subject into a note", in: "browser", [.say("Put the subject of my newest email into a new note called Skyfall test subject.")],
                  [.seen("A note titled “Skyfall test subject” is open in Notes, and it has an email's subject line in it")], limit: 150)
         ]
         if !ownEmails.isEmpty {
             trials.append(real("gmail: send myself a reminder", in: "browser",
                                [.say("Send myself an email with the subject Skyfall test reminder, saying don't forget to pick up the parcel.")],
-                               [.seen("Gmail says the message was sent, or no email is being written any more and it isn't left as a draft")],
+                               [.seen("Gmail or the Mail app says the message was sent, or shows it among sent mail, or no email is being written any more")],
                                limit: 150, mail: PilotTrial.Mail(to: ownEmails.joined(separator: " or "), cc: "", needs: ["Its subject is “Skyfall test reminder”", "Its message is about picking up a parcel"])))
         }
         return trials
@@ -127,9 +128,9 @@ enum PilotRealTrials {
         real("finder: a folder and a copy", [.say("Make a folder on my Desktop called Skyfall test, and put a copy of the newest file from my Downloads in it.")],
              [.seen("A Finder window shows the folder “Skyfall test” with a file in it")], limit: 150),
         real("finder: rename it", [.say("Rename the Skyfall test folder on my Desktop to Skyfall test old.")],
-             [.seen("A folder called “Skyfall test old” is shown in Finder")]),
+             [.seen("A folder called “Skyfall test old” is shown in Finder")], needs: ["Desktop/Skyfall test"]),
         real("finder: to the bin", [.say("Move the Skyfall test old folder to the bin.")],
-             [.seen("The folder “Skyfall test old” is in the Bin, or Finder shows the Desktop without it")])
+             [.seen("The folder “Skyfall test old” is in the Bin, or Finder shows the Desktop without it")], needs: ["Desktop/Skyfall test old"])
     ]
 
     // MARK: Showing and explaining

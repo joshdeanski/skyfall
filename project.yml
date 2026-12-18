@@ -78,6 +78,10 @@ targets:
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: io.github.joshdeanski.skyfall.tests
+        # Signed as the app is: a hardened app only loads code from its own team.
+        CODE_SIGN_STYLE: Manual
+        CODE_SIGN_IDENTITY: "$(SKYFALL_SIGN_IDENTITY)"
+        DEVELOPMENT_TEAM: "$(SKYFALL_TEAM)"
         GENERATE_INFOPLIST_FILE: YES
         TEST_HOST: "$(BUILT_PRODUCTS_DIR)/Skyfall.app/Contents/MacOS/Skyfall"
         BUNDLE_LOADER: "$(TEST_HOST)"
