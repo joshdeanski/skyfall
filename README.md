@@ -1,3 +1,5 @@
+<p align="center"><img src="Design/Icon/icon-1024.png" width="160" alt="Skyfall icon: a puffy blue parachute pack with an embroidered pointer and a red PULL handle"></p>
+
 # Skyfall
 
 **An AI that uses your Mac the way you would.** Tell it what you want, out loud or by typing, and watch it
