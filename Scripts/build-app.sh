@@ -1,6 +1,6 @@
 #!/bin/bash
-# Builds a Release copy of Skyfall into ./dist.
-#   NOTARY_PROFILE=<notarytool keychain profile>  also notarizes and staples it (needs a Developer ID).
+# Builds a Release copy of Skyfall into ./dist, and a disk image of it (dist/Skyfall-<version>.dmg).
+#   NOTARY_PROFILE=<notarytool keychain profile>  also notarizes and staples both (needs a Developer ID).
 # Signing comes from Config/Signing.xcconfig and your own Config/Signing.local.xcconfig.
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -22,4 +22,22 @@ if [ -n "${NOTARY_PROFILE:-}" ]; then
   xcrun stapler staple dist/Skyfall.app
 fi
 ditto -c -k --keepParent dist/Skyfall.app dist/Skyfall.zip
-echo "Built: dist/Skyfall.app and dist/Skyfall.zip"
+
+# The disk image: the app and a link to Applications to drag it onto, signed as the app is.
+VERSION="$(defaults read "$PWD/dist/Skyfall.app/Contents/Info.plist" CFBundleShortVersionString)"
+DMG="dist/Skyfall-$VERSION.dmg"
+echo "==> Making $DMG"
+rm -rf .build/dmg "$DMG" && mkdir -p .build/dmg
+ditto dist/Skyfall.app .build/dmg/Skyfall.app
+ln -s /Applications .build/dmg/Applications
+hdiutil create -volname Skyfall -srcfolder .build/dmg -ov -format UDZO -fs APFS "$DMG" >/dev/null
+IDENTITY="$(codesign -dvv dist/Skyfall.app 2>&1 | sed -n 's/^Authority=//p' | head -1)"
+if [ -n "$IDENTITY" ]; then
+  codesign --sign "$IDENTITY" --timestamp "$DMG"
+  if [ -n "${NOTARY_PROFILE:-}" ]; then
+    echo "==> Notarizing the disk image"
+    xcrun notarytool submit "$DMG" --keychain-profile "$NOTARY_PROFILE" --wait
+    xcrun stapler staple "$DMG"
+  fi
+fi
+echo "Built: dist/Skyfall.app, dist/Skyfall.zip and $DMG"

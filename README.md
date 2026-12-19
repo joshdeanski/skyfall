@@ -45,6 +45,13 @@ Skyfall lives in the menu bar. Press **⌃⌥Space** to open it; you can change 
 - Optional: an **ElevenLabs** or **OpenRouter** key, for a better voice when replies are read out
   (Settings → Voice). Without one, the Mac's own voice is used.
 
+## Download
+
+Get `Skyfall-<version>.dmg` from the [latest release](https://github.com/joshdeanski/skyfall/releases/latest),
+open it and drag Skyfall into Applications. It's signed and notarized by Apple, so it opens without a
+warning. Open it, paste your Anthropic key in the Settings window that appears, and allow the permissions
+below when macOS asks. Or build it yourself:
+
 ## Build and run
 
 ```bash
@@ -67,7 +74,8 @@ By default Skyfall is signed to run on your Mac only, so macOS asks for Screen R
 again after each rebuild. To keep them, sign with your own certificate: copy
 `Config/Signing.local.xcconfig.example` to `Config/Signing.local.xcconfig` and fill in your team.
 
-`Scripts/build-app.sh` makes a Release copy in `dist/` (set `NOTARY_PROFILE` to notarize it).
+`Scripts/build-app.sh` makes a Release copy and a disk image in `dist/` (set `NOTARY_PROFILE` to notarize
+them).
 
 ## Privacy
 
