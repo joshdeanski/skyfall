@@ -951,7 +951,8 @@ final class PilotClaudeBrain: PilotBrain {
                 if !message.isEmpty { desk.reply(message) }
                 return .done(nil)
             }
-            if let message, !message.isEmpty, finished != nil { desk.reply(message) }
+            // They spoke as it finished, so the job goes on: its last word comes at the end, not twice.
+            if let message, !message.isEmpty, finished != nil { desk.note("Not shown, as the job goes on with what they said: \(message)") }
 
             let onlyFailed = !calls.isEmpty && ran == 0 && !seen && problem == Self.skipped
             uselessReplies = onlyFailed ? uselessReplies + 1 : 0
@@ -1073,9 +1074,9 @@ final class PilotClaudeBrain: PilotBrain {
                 return "Not finished: the screen doesn't show all of “\(request)” done. Look at what's still missing and do it. If it can't be done, say why in `done`."
             }
             guard !message.isEmpty else { return nil }
-            let undone = try await jev.leavesUndone(request, reply: message)
-            desk.note(String(format: "Jev: says part isn't done %.2f", undone))
-            guard undone >= PilotJev.yes else { return nil }
+            let (undone, needsThem) = try await jev.leavesUndone(request, reply: message)
+            desk.note(String(format: "Jev: says part isn't done %.2f · needs something from them %.2f", undone, needsThem))
+            guard undone >= PilotJev.yes, needsThem < 0.5 else { return nil }
             memory.doneDoubted = true
             return "Not finished: you say part of “\(request)” isn't done. They asked for all of it, so do the rest now. Only if it truly can't be done, say why in `done`."
         } catch where !Task.isCancelled {

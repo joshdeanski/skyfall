@@ -215,13 +215,21 @@ final class PilotJev {
                      "criteria": ["true": "It is something to write down, include or use in it, even if nothing is asked for.",
                                   "false": "It is an instruction, encouragement, a stray word, or talk about something else."]],
         "adds": ["type": "noul", "instructions": "Does `user_said` ask for something extra on top of `current_task`, leaving what is already being done as it is?"],
+        // Talk about Skyfall to someone else, picked up while it worked, became a task: it opened Terminal to
+        // write notes (19 December 2026). On jev-1.16.0 that was 0.96; asking, correcting, stopping and
+        // cheering on 0.07 and under.
+        "talk": ["type": "noul", "instructions": "`user_said` was picked up by the microphone while the assistant works on `current_task`. Was it said to someone or something else, such as a person in the room, another app or assistant, or the user thinking aloud, rather than to this assistant about `current_task`?",
+                 "criteria": ["true": "It is talk that isn't meant for this assistant: it describes, explains or discusses things, or speaks about the assistant from outside, without asking it to do anything for `current_task`.",
+                              "false": "It speaks to this assistant: it asks for something, corrects it, answers it, stops it or cheers it on."]],
         "asks": ["type": "noul", "instructions": "Does `user_said` ask for something to be done, other than only to stop or only to keep going?",
                  "criteria": ["true": "There is something to do, such as open, close, add, change or find something.",
                               "false": "It is only a stop, encouragement to keep going, a comment, praise, a stray word or talk with someone else."]]
     ]
 
     /// What new words mean for the work in hand. When the answers don't settle it, the middle road.
-    nonisolated static func sense(ends: Double, otherJob: Double, wrongNow: Double, forLater: Double, adds: Double, asks: Double, material: Double = 0) -> PilotSense {
+    nonisolated static func sense(ends: Double, otherJob: Double, wrongNow: Double, forLater: Double, adds: Double, asks: Double, material: Double = 0, talk: Double = 0) -> PilotSense {
+        // Said to someone else: nothing for the job, unless it plainly stops it.
+        if talk >= sureItIsTalk, ends < yes { return .nothing }
         // "Close this after this move" ends it too, but not yet.
         // "Don't do that yet" is for later too, but what's being done now is wrong.
         if forLater >= yes { return wrongNow >= yes ? .rethink : .carryOn }
@@ -277,9 +285,21 @@ final class PilotJev {
                      "false": "It says it did what was asked, or it answers what they asked."]
     ]
 
-    /// How sure it is that the reply owns up to part of the request not being done. Words only: quick.
-    func leavesUndone(_ request: String, reply: String) async throws -> Double {
-        try await client.ask(["request": request, "reply": reply], pictures: [:], ["undone": Self.leftUndone])["undone"]?.yes ?? 0
+    /// A reply that needs the user's choice, details or order to go on isn't to be turned down: "I need your
+    /// scene order and cuts" was, and Claude went off to do something else (19 December 2026). On
+    /// jev-1.16.0, 1.0 for those and 0.01 and under for the rest.
+    static let needsThem: [String: Any] = [
+        "type": "noul",
+        "instructions": "`reply` is what an assistant on a Mac is about to tell the user who asked for `request`. Does it ask the user for something only they can give, such as a choice, details or an order, before the rest can be done?",
+        "criteria": ["true": "It says what it needs from the user to go on, such as which one, what order, or what to write.",
+                     "false": "It needs nothing from them: it reports, or says it didn't do something without needing their input."]
+    ]
+
+    /// How sure it is that the reply owns up to part of the request not being done, and that it waits on
+    /// the user for the rest. Words only: quick.
+    func leavesUndone(_ request: String, reply: String) async throws -> (undone: Double, needsThem: Double) {
+        let answers = try await client.ask(["request": request, "reply": reply], pictures: [:], ["undone": Self.leftUndone, "needs_them": Self.needsThem])
+        return (answers["undone"]?.yes ?? 0, answers["needs_them"]?.yes ?? 0)
     }
 
     /// "Type this in for me" was asked about ("What text should I type?") and what came next was taken as
@@ -324,7 +344,7 @@ final class PilotJev {
         "criteria": ["true": "It is talk between people, on the phone or in the room, or someone thinking aloud: it only makes sense as said to a person, such as a question about food, plans or feelings.",
                      "false": "It asks for something an assistant on a Mac can do, look up, answer or write, or it answers or corrects the assistant."]
     ]
-    static let sureItIsTalk = 0.75
+    nonisolated static let sureItIsTalk = 0.75
 
     /// "Hello Skyfall, how are you?" got no answer at all: it isn't a request, but it's said to Skyfall
     /// (18 December 2026). Claude answers those, in a sentence.
@@ -951,9 +971,9 @@ final class PilotJev {
             guard let answer = answers[name] else { throw PilotJevClient.Failure(errorDescription: "an answer was missing") }
             return answer.yes
         }
-        let sense = try Self.sense(ends: yes("ends"), otherJob: yes("other_job"), wrongNow: yes("wrong_now"), forLater: yes("for_later"), adds: yes("adds"), asks: yes("asks"), material: answers["material"]?.yes ?? 0)
-        desk.trace(String(format: "Jev on “%@”: ends %.2f · other job %.2f · wrong now %.2f · for later %.2f · adds %.2f · asks %.2f · material %.2f → %@ (%d ms)", said,
-                          try yes("ends"), try yes("other_job"), try yes("wrong_now"), try yes("for_later"), try yes("adds"), try yes("asks"), answers["material"]?.yes ?? 0,
+        let sense = try Self.sense(ends: yes("ends"), otherJob: yes("other_job"), wrongNow: yes("wrong_now"), forLater: yes("for_later"), adds: yes("adds"), asks: yes("asks"), material: answers["material"]?.yes ?? 0, talk: answers["talk"]?.yes ?? 0)
+        desk.trace(String(format: "Jev on “%@”: ends %.2f · other job %.2f · wrong now %.2f · for later %.2f · adds %.2f · asks %.2f · material %.2f · talk %.2f → %@ (%d ms)", said,
+                          try yes("ends"), try yes("other_job"), try yes("wrong_now"), try yes("for_later"), try yes("adds"), try yes("asks"), answers["material"]?.yes ?? 0, answers["talk"]?.yes ?? 0,
                           sense.title, (clock.now - began).milliseconds))
         return sense
     }

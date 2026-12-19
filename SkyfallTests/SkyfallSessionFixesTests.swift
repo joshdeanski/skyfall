@@ -139,4 +139,12 @@ final class SkyfallSessionFixesTests: XCTestCase {
         for index in 0..<20 { PilotAppNotes.add("Paper: a thing worth knowing number \(index)", in: folder) }
         XCTAssertEqual(PilotAppNotes.notes(for: "Paper", in: folder).count, PilotAppNotes.mostPerApp)
     }
+
+    func testTalkToSomeoneElseDuringAJobIsLeftAlone() {
+        // The notes Skyfall wrote in Terminal: talk about it, not to it.
+        XCTAssertEqual(PilotJev.sense(ends: 0.02, otherJob: 0.3, wrongNow: 0.1, forLater: 0.1, adds: 0.6, asks: 0.8, material: 0.2, talk: 0.96), .nothing)
+        // A stop is still a stop, whoever it seems to be for.
+        XCTAssertEqual(PilotJev.sense(ends: 0.95, otherJob: 0, wrongNow: 0, forLater: 0, adds: 0, asks: 0, talk: 0.9), .stop(andDo: false))
+        XCTAssertNotEqual(PilotJev.sense(ends: 0.02, otherJob: 0.1, wrongNow: 0.1, forLater: 0.1, adds: 0.9, asks: 0.9, talk: 0.07), .nothing)
+    }
 }
