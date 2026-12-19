@@ -31,6 +31,15 @@ final class PilotJobMemory {
     fileprivate var acted = false
     /// They asked for what they say next to be typed: once the job ends, dictation starts.
     fileprivate var dictatesNext = false
+    /// What was done in this job, a line a step, for the note taker. The conversation drops old steps
+    /// in a long job, so this is how what went wrong early still counts later.
+    fileprivate(set) var trail: [String] = []
+    /// How far the note taker has read `trail`, and how many steps failed since.
+    fileprivate var notedUpTo = 0
+    fileprivate var troubleSinceNote = 0
+    /// Notes the note taker made during this job, still to be told to Claude.
+    fileprivate var freshNotes: [String] = []
+    static let longestTrail = 80
 
     /// After this long, the screen has moved on.
     static let lifetime: TimeInterval = 1800
@@ -79,6 +88,10 @@ protocol PilotDesk: PilotRunContext {
     func textBoxWithKeyboard() async -> String?
     /// Keeps what Claude found works in an app, "App: what worked", for its next job there.
     func learned(_ note: String)
+    /// The name of the app in front.
+    func frontAppName() -> String
+    /// What a quick model makes of steps in `app`: lines "App: what works", or none.
+    func noteWhatWorked(app: String, request: String, steps: [String]) async -> [String]
     /// Set while the user is dictating: what the model has to know about that.
     var dictating: String? { get }
     /// Whether the request goes on with the job before it. nil when it isn't known.
@@ -95,6 +108,8 @@ protocol PilotDesk: PilotRunContext {
 extension PilotDesk {
     func textBoxWithKeyboard() async -> String? { nil }
     func learned(_ note: String) {}
+    func frontAppName() -> String { "" }
+    func noteWhatWorked(app: String, request: String, steps: [String]) async -> [String] { [] }
 }
 
 /// Pilot's Claude engine. It shows Claude a clean screenshot, Claude answers with several actions
@@ -407,6 +422,54 @@ final class PilotClaudeBrain: PilotBrain {
     private func add(_ call: APIToolCall, _ text: String, image: Data? = nil, failed: Bool = false) {
         results.append(APIMessage(role: .tool, text: text, images: image.map { [Self.picture($0)] } ?? [],
                                   toolCallID: call.id, toolName: call.name, toolset: call.toolset, isError: failed))
+        guard call.name != "done" else { return }
+        memory.trail.append(Self.trailLine(call, text, failed: failed))
+        if failed { memory.troubleSinceNote += 1 }
+        if memory.trail.count > PilotJobMemory.longestTrail {
+            let over = memory.trail.count - PilotJobMemory.longestTrail
+            memory.trail.removeFirst(over)
+            memory.notedUpTo = max(0, memory.notedUpTo - over)
+        }
+    }
+
+    /// One step, as the note taker reads it.
+    static func trailLine(_ call: APIToolCall, _ text: String, failed: Bool) -> String {
+        let input = call.arguments.replacingOccurrences(of: "\n", with: " ")
+        let result = text.isEmpty ? "(looked at the screen)" : text.replacingOccurrences(of: "\n", with: " ")
+        return "\(call.name) \(input.prefix(110)) → " + (failed ? "FAILED: " : "") + String(result.prefix(150))
+    }
+
+    // MARK: Notes as it goes
+
+    /// After steps that went wrong, a quick model reads them in the background and keeps a note on
+    /// what worked in the app, for the rest of this job and next time. Claude isn't held up: the note
+    /// joins the conversation when it's ready.
+    private func takeNotesIfItStruggled() {
+        let fresh = memory.trail.count - memory.notedUpTo
+        guard memory.troubleSinceNote >= 2 || memory.troubleSinceNote >= 1 && fresh >= 8 else { return }
+        Self.takeNotes(memory: memory, desk: desk)
+    }
+
+    /// Reads what's new in the job's steps and keeps what's worth keeping. Runs on its own, so it
+    /// goes on after the job has been stopped.
+    static func takeNotes(memory: PilotJobMemory, desk: PilotDesk, minimumSteps: Int = 3) {
+        let steps = Array(memory.trail.dropFirst(memory.notedUpTo).suffix(30))
+        guard steps.count >= minimumSteps else { return }
+        memory.notedUpTo = memory.trail.count
+        memory.troubleSinceNote = 0
+        let app = desk.frontAppName(), request = memory.current.joined(separator: " / ")
+        guard !app.isEmpty else { return }
+        Task { @MainActor [weak memory] in
+            for line in await desk.noteWhatWorked(app: app, request: request, steps: steps) {
+                desk.learned(line)
+                memory?.freshNotes.append(line)
+            }
+        }
+    }
+
+    /// When the user stops a job, what it found out so far is kept too.
+    static func noteAfterStop(memory: PilotJobMemory, desk: PilotDesk) {
+        takeNotes(memory: memory, desk: desk, minimumSteps: 4)
     }
 
     private func recordUsage() {
@@ -450,6 +513,10 @@ final class PilotClaudeBrain: PilotBrain {
                 + [desk.surroundings()] + news + ["The user says: " + task + heard]
             memory.asked = [task]
             memory.current = [task]
+            memory.trail = []
+            memory.notedUpTo = 0
+            memory.troubleSinceNote = 0
+            memory.freshNotes = []
             memory.dictatesNext = false
             checkForDictation(task)
             memory.doneDoubted = false
@@ -990,6 +1057,11 @@ final class PilotClaudeBrain: PilotBrain {
             }
             lookMs = (clock.now - lookStart).milliseconds
             let changesThings = desk.mustRethink
+            takeNotesIfItStruggled()
+            if !memory.freshNotes.isEmpty {
+                memory.messages.append(APIMessage(role: .user, text: "Noted from your steps so far, for the rest of this job: " + memory.freshNotes.joined(separator: " / ")))
+                memory.freshNotes = []
+            }
             let new = desk.takeSteering()
             if !new.isEmpty {
                 let words = new.joined(separator: " / ")

@@ -10,7 +10,7 @@ enum PilotAppNotes {
     /// Lines kept for each app, newest first.
     static let mostPerApp = 12
     /// Characters in one line.
-    static let longest = 180
+    static let longest = 240
 
     static var folder: URL { StorageLayout().rootURL.appendingPathComponent("App notes", isDirectory: true) }
 
@@ -26,11 +26,53 @@ enum PilotAppNotes {
         let app = line[..<colon].trimmingCharacters(in: .whitespaces)
         var note = line[line.index(after: colon)...].trimmingCharacters(in: .whitespacesAndNewlines).replacingOccurrences(of: "\n", with: " ")
         guard (2...40).contains(app.count), note.count >= 8 else { return nil }
-        if note.count > longest { note = String(note.prefix(longest - 1)) + "…" }
-        let kept = [note] + notes(for: app, in: folder).filter { $0.lowercased() != note.lowercased() }
+        // A long one is kept as several, a sentence or more each, so nothing is cut off.
+        let parts = chunks(of: note)
+        note = parts.first ?? note
+        var kept = notes(for: app, in: folder)
+        for part in parts.reversed() { kept = [part] + kept.filter { $0.lowercased() != part.lowercased() } }
         try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         try? kept.prefix(mostPerApp).joined(separator: "\n").write(to: file(for: app, in: folder), atomically: true, encoding: .utf8)
         return app
+    }
+
+    /// Whole sentences, up to `longest` characters a piece.
+    static func chunks(of note: String) -> [String] {
+        guard note.count > longest else { return [note] }
+        var sentences: [String] = []
+        note.enumerateSubstrings(in: note.startIndex..., options: .bySentences) { sentence, _, _, _ in
+            if let sentence = sentence?.trimmingCharacters(in: .whitespaces), !sentence.isEmpty { sentences.append(sentence) }
+        }
+        var pieces: [String] = [], piece = ""
+        for sentence in sentences {
+            if !piece.isEmpty, piece.count + sentence.count + 1 > longest { pieces.append(piece); piece = "" }
+            piece = piece.isEmpty ? sentence : piece + " " + sentence
+        }
+        if !piece.isEmpty { pieces.append(piece) }
+        return pieces.map { $0.count > longest ? String($0.prefix(longest - 1)) + "…" : $0 }
+    }
+
+    // MARK: The note taker
+
+    /// For the quick model that reads a job's steps in the background.
+    static let takerInstructions = """
+    You read the steps an assistant took in an app on a Mac. Each step is an action and what came of it. \
+    If some of them show the assistant struggling, and then what worked, or what doesn't work in this \
+    app, write that down for next time: at most two lines, each "App name: what works", such as a menu \
+    path, a shortcut, where a setting is, what to click first, or what to avoid. About the app itself, \
+    never about this user's files, names or request. If nothing is worth keeping, reply NONE.
+    """
+
+    static func takerQuestion(app: String, request: String, steps: [String]) -> String {
+        "App: \(app)\nThe user asked: \(request)\nSteps, oldest first:\n" + steps.joined(separator: "\n")
+    }
+
+    /// The lines worth keeping from what the note taker said, each starting with the app's name.
+    static func lines(fromTaker text: String, app: String) -> [String] {
+        text.split(separator: "\n").map { $0.trimmingCharacters(in: .whitespaces).trimmingCharacters(in: CharacterSet(charactersIn: "-•* ")) }
+            .filter { !$0.isEmpty && $0.uppercased() != "NONE" && $0.count >= 12 }
+            .prefix(2)
+            .map { $0.lowercased().hasPrefix(app.lowercased() + ":") ? $0 : "\(app): \($0)" }
     }
 
     static func forgetAll(in folder: URL = folder) {

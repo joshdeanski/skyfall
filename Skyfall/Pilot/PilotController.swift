@@ -1327,6 +1327,8 @@ final class PilotController {
         guard runTask != nil || phase == .confirming else { return }
         recorder?.end("STOPPED by \(cause)")
         noteStopped("the user stopped it")
+        // What it found out before being stopped is kept, in the background.
+        PilotClaudeBrain.noteAfterStop(memory: memory, desk: self)
         steering.reset()
         stoppedAt = Date()
         speaker.stop()
@@ -1706,6 +1708,27 @@ final class PilotController {
     // MARK: Writing
 
     /// From here on, what the user says is typed in the way `setup` says, where the cursor is.
+    func frontAppName() -> String {
+        guard let app = PilotWindows.frontApp, app.processIdentifier != getpid() else { return "" }
+        return app.localizedName ?? ""
+    }
+
+    func noteWhatWorked(app: String, request: String, steps: [String]) async -> [String] {
+        guard let provider = claudeProvider, let store else { return [] }
+        var chat = ChatRequest(provider: provider, modelID: PilotScribe.tidyModel, systemPrompt: PilotAppNotes.takerInstructions,
+                               messages: [APIMessage(role: .user, text: PilotAppNotes.takerQuestion(app: app, request: request, steps: steps))],
+                               effort: .auto, webSearch: false, apiKey: store.apiKey(for: provider.id), customHeaders: store.headers(for: provider.id))
+        chat.anthropicThinking = .off
+        var text = ""
+        do {
+            for try await more in PilotScribe.words(of: chat, from: PilotClaudeBrain.sharedClient, within: .seconds(20), onUsage: { [weak self] in self?.recorder?.usage($0, model: PilotScribe.tidyModel) }) { text += more }
+        } catch {
+            sessionLog?.write("The note taker couldn't look at the steps: \(error.localizedDescription)")
+            return []
+        }
+        return PilotAppNotes.lines(fromTaker: text, app: app)
+    }
+
     func learned(_ note: String) {
         if let app = PilotAppNotes.add(note) { sessionLog?.write("Kept for next time in \(app): \(note)") }
     }

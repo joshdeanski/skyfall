@@ -147,4 +147,19 @@ final class SkyfallSessionFixesTests: XCTestCase {
         XCTAssertEqual(PilotJev.sense(ends: 0.95, otherJob: 0, wrongNow: 0, forLater: 0, adds: 0, asks: 0, talk: 0.9), .stop(andDo: false))
         XCTAssertNotEqual(PilotJev.sense(ends: 0.02, otherJob: 0.1, wrongNow: 0.1, forLater: 0.1, adds: 0.9, asks: 0.9, talk: 0.07), .nothing)
     }
+
+    func testALongNoteIsKeptWholeInPieces() {
+        let long = "File > Import > Media opens a file dialog where cmd+a only selects one item. Drag a box around all files, then click Open. Select clips in the Media Pool, right-click, then Create New Timeline Using Selected Clips. Cmd+t for transitions fails without clip handles."
+        let pieces = PilotAppNotes.chunks(of: long)
+        XCTAssertGreaterThan(pieces.count, 1)
+        XCTAssertTrue(pieces.allSatisfy { $0.count <= PilotAppNotes.longest && !$0.hasSuffix("…") })
+        XCTAssertEqual(pieces.joined(separator: " "), long)
+    }
+
+    func testWhatTheNoteTakerSaysBecomesNotesForItsApp() {
+        XCTAssertEqual(PilotAppNotes.lines(fromTaker: "NONE", app: "Paper"), [])
+        XCTAssertEqual(PilotAppNotes.lines(fromTaker: "- Zoom to Fit needs a click in the page first\nPaper: export is under File > Export", app: "Paper"),
+                       ["Paper: Zoom to Fit needs a click in the page first", "Paper: export is under File > Export"])
+        XCTAssertEqual(PilotAppNotes.lines(fromTaker: "a\nb\nc: one\nd: two\ne: three", app: "Paper").count, 0, "too short to be worth keeping")
+    }
 }
