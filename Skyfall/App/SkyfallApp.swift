@@ -47,20 +47,32 @@ final class SkyfallAppDelegate: NSObject, NSApplicationDelegate {
 final class SettingsWindowController: NSObject, NSWindowDelegate {
     private var window: NSWindow?
     private let model = SettingsModel()
+    static let minimumSize = NSSize(width: 780, height: 600)
+    static let defaultSize = NSSize(width: 820, height: 660)
 
     func show(_ section: SettingsSection?) {
         if let section { model.section = section }
         if window == nil {
             let hosting = NSHostingController(rootView: SkyfallSettingsView(model: model))
+            // The window's smallest size comes from the sidebar layout; its size otherwise is the window's own.
+            hosting.sizingOptions = [.minSize]
             let window = NSWindow(contentViewController: hosting)
             window.title = "Skyfall Settings"
-            window.styleMask = [.titled, .closable, .miniaturizable, .resizable]
-            window.setContentSize(NSSize(width: 640, height: 640))
-            window.contentMinSize = NSSize(width: 560, height: 480)
+            window.styleMask = [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView]
+            window.titleVisibility = .hidden
+            window.titlebarAppearsTransparent = true
+            window.contentMinSize = Self.minimumSize
+            window.setContentSize(Self.defaultSize)
             window.isReleasedWhenClosed = false
             window.delegate = self
             window.center()
-            window.setFrameAutosaveName("SkyfallSettings")
+            // A new name: frames saved for the old, narrower tabbed window would be too small now.
+            window.setFrameAutosaveName("SkyfallSettingsSidebar")
+            let restored = window.contentRect(forFrameRect: window.frame).size
+            if restored.width < Self.minimumSize.width || restored.height < Self.minimumSize.height {
+                window.setContentSize(Self.defaultSize)
+                window.center()
+            }
             self.window = window
         }
         NSApp.setActivationPolicy(.regular)
@@ -76,7 +88,7 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
     }
 }
 
-/// Which tab of Settings shows.
+/// Which section of Settings shows.
 @MainActor
 @Observable
 final class SettingsModel {

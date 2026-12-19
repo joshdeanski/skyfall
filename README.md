@@ -6,7 +6,7 @@
 do it: it moves its own pointer, clicks, types, scrolls, opens apps and sites, arranges windows, and circles
 or labels things on your screen to show you where they are. Move the mouse at any time to take over.
 
-Skyfall lives in the menu bar. Press **⌃⌥Space** to open it.
+Skyfall lives in the menu bar. Press **⌃⌥Space** to open it; you can change the shortcut in Settings.
 
 > Skyfall controls your mouse and keyboard. It never sends, posts, orders or pays for anything unless you
 > asked it to, it never types passwords, and it hands CAPTCHAs back to you. Moving the mouse stops it at once.

@@ -3,26 +3,198 @@ import AVFoundation
 import Speech
 import SwiftUI
 
-/// Skyfall's Settings window: keys and permissions, how it listens and behaves, and how it looks.
+/// Skyfall's Settings window: a sidebar of sections on the left, and a grouped form for the one
+/// chosen on the right, the way System Settings is laid out.
 struct SkyfallSettingsView: View {
     @Bindable var model: SettingsModel
 
     var body: some View {
-        TabView(selection: $model.section) {
-            ForEach(SettingsSection.allCases) { section in
-                Group {
-                    switch section {
-                    case .general: GeneralSettings()
-                    case .pilot: BehaviourSettings()
-                    case .look: LookSettings()
-                    }
+        HSplitView {
+            SettingsSidebar(model: model)
+                .frame(minWidth: 210, idealWidth: 232, maxWidth: 280, maxHeight: .infinity)
+
+            detail
+                .frame(minWidth: 540, maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                .background(Color(nsColor: .windowBackgroundColor))
+        }
+        .ignoresSafeArea(.container, edges: .top)
+        // macOS 26 blurs the top of each pane's scroll view under the title bar; Settings has nothing there.
+        .scrollEdgeEffectHidden(true, for: .top)
+        .background(SettingsWindowConfigurator())
+        .frame(minWidth: SettingsWindowController.minimumSize.width, minHeight: SettingsWindowController.minimumSize.height)
+    }
+
+    @ViewBuilder
+    private var detail: some View {
+        switch model.section {
+        case .general: GeneralSettings()
+        case .pilot: BehaviourSettings()
+        case .look: LookSettings()
+        }
+    }
+}
+
+// MARK: - Sidebar
+
+private struct SettingsSidebar: View {
+    @Bindable var model: SettingsModel
+    @State private var hovered: SettingsSection?
+
+    var body: some View {
+        VStack(spacing: 0) {
+            ScrollView {
+                VStack(spacing: 1) {
+                    ForEach(SettingsSection.allCases) { row($0) }
                 }
-                .tabItem { Label(section.title, systemImage: section.symbol) }
-                .tag(section)
+                .padding(.horizontal, 12)
+                .padding(.top, 24)
+                .padding(.bottom, 16)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .scrollIndicators(.hidden)
+
+            HStack {
+                Text("Skyfall \(appVersion)")
+                    .font(.system(size: 11, weight: .medium))
+                    .foregroundStyle(.tertiary)
+                Spacer()
+            }
+            .padding(.horizontal, 16)
+            .padding(.bottom, 12)
+        }
+        .background(SidebarMaterial().ignoresSafeArea())
+    }
+
+    private func row(_ section: SettingsSection) -> some View {
+        let selected = model.section == section
+        let isHovered = hovered == section
+        return Button {
+            model.section = section
+        } label: {
+            HStack(spacing: 9) {
+                icon(section, selected: selected)
+                    .frame(width: 22)
+                Text(section.title)
+                    .font(.system(size: 13.5, weight: selected ? .semibold : .medium))
+                    .foregroundStyle(Color.primary.opacity(selected ? 1 : 0.82))
+                    .lineLimit(1)
+                Spacer(minLength: 0)
+            }
+            .padding(.horizontal, 9)
+            .frame(height: 34)
+            .contentShape(RoundedRectangle(cornerRadius: 11, style: .continuous))
+            .background {
+                if isHovered && !selected {
+                    RoundedRectangle(cornerRadius: 11, style: .continuous).fill(Color.primary.opacity(0.05))
+                }
             }
         }
-        .frame(minWidth: 560, minHeight: 480)
+        .buttonStyle(.plain)
+        .glassEffect(selected ? .regular : .identity, in: RoundedRectangle(cornerRadius: 11, style: .continuous))
+        .onHover { inside in
+            hovered = inside ? section : (hovered == section ? nil : hovered)
+        }
+        .animation(.easeOut(duration: 0.12), value: isHovered)
+        .accessibilityLabel(section.title)
+        .accessibilityAddTraits(selected ? [.isSelected] : [])
     }
+
+    /// General is Skyfall itself, so it shows the app's own icon; the others a symbol.
+    @ViewBuilder
+    private func icon(_ section: SettingsSection, selected: Bool) -> some View {
+        if section == .general {
+            Image(nsImage: NSApp.applicationIconImage)
+                .resizable()
+                .interpolation(.high)
+                .frame(width: 20, height: 20)
+                .accessibilityHidden(true)
+        } else {
+            Image(systemName: section.symbol)
+                .font(.system(size: 12, weight: .medium))
+                .foregroundStyle(Color.primary.opacity(selected ? 0.85 : 0.42))
+        }
+    }
+
+    private var appVersion: String {
+        Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? ""
+    }
+}
+
+/// The sidebar's see-through backing, macOS's own sidebar material.
+private struct SidebarMaterial: NSViewRepresentable {
+    func makeNSView(context: Context) -> NSVisualEffectView {
+        let view = NSVisualEffectView()
+        view.material = .sidebar
+        view.blendingMode = .behindWindow
+        view.state = .followsWindowActiveState
+        return view
+    }
+
+    func updateNSView(_ nsView: NSVisualEffectView, context: Context) {}
+}
+
+// MARK: - Window chrome
+
+/// Gives the window a hidden title and a full-height sidebar, and keeps its buttons where the
+/// sidebar expects them, as AppKit puts them back each time the window resizes.
+private struct SettingsWindowConfigurator: NSViewRepresentable {
+    final class ProbeView: NSView {
+        private var observers: [NSObjectProtocol] = []
+
+        override func hitTest(_ point: NSPoint) -> NSView? { nil }
+
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            configure()
+            DispatchQueue.main.async { [weak self] in self?.configure() }
+        }
+
+        override func viewWillMove(toWindow newWindow: NSWindow?) {
+            super.viewWillMove(toWindow: newWindow)
+            if newWindow == nil {
+                observers.forEach { NotificationCenter.default.removeObserver($0) }
+                observers.removeAll()
+            }
+        }
+
+        private func configure() {
+            guard let window else { return }
+            window.titleVisibility = .hidden
+            window.titlebarAppearsTransparent = true
+            window.titlebarSeparatorStyle = .none
+            window.styleMask.insert(.fullSizeContentView)
+            window.backgroundColor = .windowBackgroundColor
+            window.isMovableByWindowBackground = false
+            window.toolbar?.isVisible = false
+            placeWindowButtons(in: window)
+            if observers.isEmpty {
+                let names: [Notification.Name] = [
+                    NSWindow.didResizeNotification, NSWindow.didExitFullScreenNotification,
+                    NSWindow.didBecomeKeyNotification, NSWindow.didBecomeMainNotification
+                ]
+                observers = names.map { name in
+                    NotificationCenter.default.addObserver(forName: name, object: window, queue: .main) { [weak self] _ in
+                        Task { @MainActor [weak self] in self?.configure() }
+                    }
+                }
+            }
+        }
+
+        private func placeWindowButtons(in window: NSWindow) {
+            guard !window.styleMask.contains(.fullScreen) else { return }
+            let inset: CGFloat = 8, centerFromTop: CGFloat = 28
+            for (type, x) in [(NSWindow.ButtonType.closeButton, 9.0), (.miniaturizeButton, 32.0), (.zoomButton, 55.0)] {
+                guard let button = window.standardWindowButton(type), let host = button.superview else { continue }
+                var frame = button.frame
+                frame.origin.x = x + inset
+                frame.origin.y = host.bounds.height - centerFromTop - frame.height / 2
+                if button.frame != frame { button.frame = frame }
+            }
+        }
+    }
+
+    func makeNSView(context: Context) -> NSView { ProbeView() }
+    func updateNSView(_ nsView: NSView, context: Context) {}
 }
 
 // MARK: - General
@@ -40,8 +212,11 @@ private struct GeneralSettings: View {
         Form {
             Section {
                 HStack(spacing: 14) {
-                    PilotMark(phase: .ready, level: 0)
-                        .frame(width: 44, height: 44)
+                    Image(nsImage: NSApp.applicationIconImage)
+                        .resizable()
+                        .interpolation(.high)
+                        .frame(width: 52, height: 52)
+                        .accessibilityHidden(true)
                     VStack(alignment: .leading, spacing: 3) {
                         Text("Skyfall").font(.title3.weight(.semibold))
                         Text("Tell Skyfall what to do, by talking or typing, and watch it use your Mac. Move the mouse to take over at any time; press Esc twice to stop.")
@@ -51,10 +226,7 @@ private struct GeneralSettings: View {
                     }
                 }
                 .padding(.vertical, 4)
-                LabeledContent("Shortcut") {
-                    Text(controller.settings.hotKey.displayString)
-                        .font(.system(.body, design: .rounded).weight(.semibold))
-                }
+                ShortcutRecorderRow()
                 HStack {
                     Button {
                         controller.present()

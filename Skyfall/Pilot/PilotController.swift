@@ -511,8 +511,31 @@ final class PilotController {
         }
     }
 
+    /// Registers the shortcut in Settings, shared with any other app that has it too, as always.
     func registerHotKey() {
-        hotKey.register(settings.hotKey, pressed: { [weak self] in self?.shortcutPressed() }, released: { [weak self] in self?.shortcutReleased() })
+        registerHotKey(settings.hotKey, exclusive: false)
+    }
+
+    @discardableResult
+    private func registerHotKey(_ shortcut: PilotHotKey.Shortcut, exclusive: Bool) -> Bool {
+        hotKey.register(shortcut, exclusive: exclusive, pressed: { [weak self] in self?.shortcutPressed() }, released: { [weak self] in self?.shortcutReleased() })
+    }
+
+    /// Opens and closes Skyfall with a new shortcut from now on, and saves it. False, with nothing
+    /// changed, when macOS won't let it be used or another app holds it for itself; the old one is
+    /// registered again. Asking for it on its own first is only the check: it's then shared, as at launch.
+    func changeHotKey(to shortcut: PilotHotKey.Shortcut) -> Bool {
+        guard registerHotKey(shortcut, exclusive: true), registerHotKey(shortcut, exclusive: false) else {
+            registerHotKey()
+            return false
+        }
+        if settings.hotKey != shortcut { settings.hotKey = shortcut }
+        return true
+    }
+
+    /// While Settings records a new shortcut, the old one mustn't open Skyfall.
+    func pauseHotKey() {
+        hotKey.unregister()
     }
 
     /// When the shortcut went down, and whether Pilot was already open then.

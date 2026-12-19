@@ -51,7 +51,7 @@ final class SkyfallStore {
     }
 }
 
-/// The tabs of the Settings window.
+/// The sections of the Settings window, listed in its sidebar.
 enum SettingsSection: String, CaseIterable, Identifiable, Sendable {
     case general, pilot, look
     /// Older callers opened Pilot's own page; in Skyfall that's the main one.

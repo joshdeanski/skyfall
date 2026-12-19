@@ -219,26 +219,128 @@ final class PilotHotKey {
         /// ⌃⌥Space by default.
         static let `default` = Shortcut(keyCode: UInt32(kVK_Space), modifiers: UInt32(controlKey | optionKey))
 
+        /// ⌘ ⌃ ⌥ ⇧, the modifiers a shortcut can have, as Carbon writes them.
+        static let modifierMask = UInt32(cmdKey | controlKey | optionKey | shiftKey)
+
+        /// From a key press, as AppKit gives it.
+        init(keyCode: UInt32, modifiers: UInt32) {
+            self.keyCode = keyCode
+            self.modifiers = modifiers
+        }
+
+        init(keyCode: UInt16, flags: NSEvent.ModifierFlags) {
+            var modifiers = 0
+            if flags.contains(.command) { modifiers |= cmdKey }
+            if flags.contains(.control) { modifiers |= controlKey }
+            if flags.contains(.option) { modifiers |= optionKey }
+            if flags.contains(.shift) { modifiers |= shiftKey }
+            self.init(keyCode: UInt32(keyCode), modifiers: UInt32(modifiers))
+        }
+
         var displayString: String {
+            Self.modifierSymbols(modifiers) + Self.keyName(keyCode)
+        }
+
+        /// ⌃⌥⇧⌘, in the order macOS shows them.
+        static func modifierSymbols(_ modifiers: UInt32) -> String {
             var text = ""
             if modifiers & UInt32(controlKey) != 0 { text += "⌃" }
             if modifiers & UInt32(optionKey) != 0 { text += "⌥" }
             if modifiers & UInt32(shiftKey) != 0 { text += "⇧" }
             if modifiers & UInt32(cmdKey) != 0 { text += "⌘" }
-            return text + Self.keyName(keyCode)
+            return text
         }
 
         static func keyName(_ code: UInt32) -> String {
-            switch Int(code) {
-            case kVK_Space: return "Space"
-            case kVK_Return: return "↩"
-            case kVK_ANSI_Period: return "."
-            case kVK_ANSI_Slash: return "/"
-            default:
-                if let entry = PilotKeyCombo.ansiCharacters.first(where: { $0.value == Int(code) }) {
-                    return String(entry.key).uppercased()
+            let named: [Int: String] = [
+                kVK_Space: "Space", kVK_Return: "↩", kVK_Tab: "⇥", kVK_Delete: "⌫", kVK_ForwardDelete: "⌦",
+                kVK_Escape: "⎋", kVK_LeftArrow: "←", kVK_RightArrow: "→", kVK_UpArrow: "↑", kVK_DownArrow: "↓",
+                kVK_Home: "↖", kVK_End: "↘", kVK_PageUp: "⇞", kVK_PageDown: "⇟", kVK_ANSI_KeypadEnter: "⌤",
+                kVK_F1: "F1", kVK_F2: "F2", kVK_F3: "F3", kVK_F4: "F4", kVK_F5: "F5", kVK_F6: "F6",
+                kVK_F7: "F7", kVK_F8: "F8", kVK_F9: "F9", kVK_F10: "F10", kVK_F11: "F11", kVK_F12: "F12",
+                kVK_F13: "F13", kVK_F14: "F14", kVK_F15: "F15", kVK_F16: "F16", kVK_F17: "F17", kVK_F18: "F18",
+                kVK_F19: "F19", kVK_F20: "F20"
+            ]
+            if let name = named[Int(code)] { return name }
+            // What the key types on this Mac's keyboard layout, so ⌃⌥A reads right on AZERTY too.
+            if let entry = PilotKeyCombo.currentLayoutMap().first(where: { $0.value == Int(code) })
+                ?? PilotKeyCombo.ansiCharacters.first(where: { $0.value == Int(code) }) {
+                return String(entry.key).uppercased()
+            }
+            return "Key \(code)"
+        }
+
+        // MARK: Which shortcuts can open Skyfall
+
+        /// Why a shortcut can't open and close Skyfall.
+        enum Refusal: Equatable, Sendable {
+            /// Esc, or a modifier key on its own.
+            case notAKey
+            /// Needs ⌘, ⌃ or ⌥.
+            case needsModifier
+            /// ⌘Space is Spotlight's.
+            case spotlight
+            /// One of macOS's own shortcuts, from Keyboard Shortcuts in System Settings, or the app switcher.
+            case system
+            /// ⌘ and a letter is a command in every app, like ⌘C.
+            case appCommand
+            /// ⌥ and a letter types a character, like ⌥E for an accent.
+            case typesCharacter
+
+            func message(_ shortcut: String) -> String {
+                switch self {
+                case .notAKey: "Press a key along with ⌘, ⌃ or ⌥."
+                case .needsModifier: "\(shortcut) needs ⌘, ⌃ or ⌥ too, or it would fire as you type."
+                case .spotlight: "⌘Space opens Spotlight. Try ⌃⌥Space instead."
+                case .system: "\(shortcut) is one of macOS's own shortcuts. Try another."
+                case .appCommand: "\(shortcut) is a command in other apps. Add ⌃ or ⌥."
+                case .typesCharacter: "\(shortcut) types a character. Add ⌃ or ⌘."
                 }
-                return "Key \(code)"
+            }
+        }
+
+        /// Keys that type something: letters, digits, punctuation and the keypad.
+        static let characterKeys: Set<Int> = Set(PilotKeyCombo.ansiCharacters.values).union([
+            kVK_ISO_Section, kVK_JIS_Yen, kVK_JIS_Underscore, kVK_JIS_KeypadComma,
+            kVK_ANSI_KeypadDecimal, kVK_ANSI_KeypadMultiply, kVK_ANSI_KeypadPlus, kVK_ANSI_KeypadClear,
+            kVK_ANSI_KeypadDivide, kVK_ANSI_KeypadMinus, kVK_ANSI_KeypadEquals,
+            kVK_ANSI_Keypad0, kVK_ANSI_Keypad1, kVK_ANSI_Keypad2, kVK_ANSI_Keypad3, kVK_ANSI_Keypad4,
+            kVK_ANSI_Keypad5, kVK_ANSI_Keypad6, kVK_ANSI_Keypad7, kVK_ANSI_Keypad8, kVK_ANSI_Keypad9
+        ])
+
+        /// Keys that are only modifiers, which can't be a shortcut's key.
+        static let modifierKeys: Set<Int> = [
+            kVK_Command, kVK_RightCommand, kVK_Shift, kVK_RightShift, kVK_Option, kVK_RightOption,
+            kVK_Control, kVK_RightControl, kVK_CapsLock, kVK_Function
+        ]
+
+        /// Why this shortcut can't open Skyfall, or nil if it can. `reserved` is macOS's own
+        /// shortcuts that are turned on; macOS takes those before Skyfall would see them.
+        func refusal(reserved: [Shortcut] = Shortcut.systemShortcuts()) -> Refusal? {
+            let code = Int(keyCode), held = modifiers & Self.modifierMask
+            let command = UInt32(cmdKey), shift = UInt32(shiftKey), option = UInt32(optionKey)
+            if code == kVK_Escape || Self.modifierKeys.contains(code) { return .notAKey }
+            if held & UInt32(cmdKey | controlKey | optionKey) == 0 { return .needsModifier }
+            if code == kVK_Space, held == command { return .spotlight }
+            if reserved.contains(where: { $0.keyCode == keyCode && $0.modifiers & Self.modifierMask == held }) { return .system }
+            // The app switcher isn't in the list macOS gives.
+            if code == kVK_Tab, held & ~shift == command { return .system }
+            if Self.characterKeys.contains(code) {
+                if held & ~shift == command { return .appCommand }
+                if held & ~shift == option { return .typesCharacter }
+            }
+            return nil
+        }
+
+        /// macOS's own shortcuts that are turned on, such as Spotlight's and the screenshot keys.
+        static func systemShortcuts() -> [Shortcut] {
+            var list: Unmanaged<CFArray>?
+            guard CopySymbolicHotKeys(&list) == noErr, let array = list?.takeRetainedValue() as? [[String: Any]] else { return [] }
+            return array.compactMap { entry in
+                guard (entry["kHISymbolicHotKeyEnabled"] as? Bool) == true,
+                      let code = (entry["kHISymbolicHotKeyCode"] as? NSNumber)?.uint32Value, code < 0xFFFF,
+                      let modifiers = (entry["kHISymbolicHotKeyModifiers"] as? NSNumber)?.uint32Value else { return nil }
+                return Shortcut(keyCode: code, modifiers: modifiers)
             }
         }
     }
@@ -249,7 +351,10 @@ final class PilotHotKey {
     private var released: (() -> Void)?
     nonisolated(unsafe) private static var current: PilotHotKey?
 
-    func register(_ shortcut: Shortcut, pressed: @escaping () -> Void, released: @escaping () -> Void) {
+    /// Registers the shortcut in place of any earlier one. False when macOS won't have it; with
+    /// `exclusive`, also when another app has it already.
+    @discardableResult
+    func register(_ shortcut: Shortcut, exclusive: Bool = false, pressed: @escaping () -> Void, released: @escaping () -> Void) -> Bool {
         unregister()
         self.pressed = pressed
         self.released = released
@@ -267,8 +372,17 @@ final class PilotHotKey {
             return noErr
         }, events.count, events, nil, &handlerRef)
         let id = EventHotKeyID(signature: OSType(0x4C_55_4D_4E), id: 1)
-        RegisterEventHotKey(shortcut.keyCode, shortcut.modifiers, id, GetApplicationEventTarget(), 0, &hotKeyRef)
+        let status = RegisterEventHotKey(shortcut.keyCode, shortcut.modifiers, id, GetApplicationEventTarget(),
+                                         exclusive ? OptionBits(kEventHotKeyExclusive) : 0, &hotKeyRef)
+        guard status == noErr, hotKeyRef != nil else {
+            NSLog("Skyfall: couldn't register the shortcut \(shortcut.displayString) (\(status))")
+            unregister()
+            return false
+        }
+        return true
     }
+
+    var isRegistered: Bool { hotKeyRef != nil }
 
     func unregister() {
         if let hotKeyRef { UnregisterEventHotKey(hotKeyRef) }
