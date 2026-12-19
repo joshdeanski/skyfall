@@ -13,6 +13,8 @@ final class ShortcutRecorder {
     private(set) var held: NSEvent.ModifierFlags = []
     /// Why the last shortcut pressed wasn't taken.
     private(set) var problem: String?
+    /// What the new shortcut costs other apps, shown under it once it's taken.
+    private(set) var note: String?
 
     @ObservationIgnored private var keyMonitor: Any?
     @ObservationIgnored private var resignObserver: NSObjectProtocol?
@@ -88,6 +90,7 @@ final class ShortcutRecorder {
     private func use(_ shortcut: PilotHotKey.Shortcut) {
         if controller.changeHotKey(to: shortcut) {
             problem = nil
+            note = shortcut.caution
         } else {
             problem = "macOS wouldn't let Skyfall use \(shortcut.displayString). Another app may have it; try another."
             NSSound.beep()
@@ -129,7 +132,8 @@ struct ShortcutRecorderRow: View {
 
     private var caption: String {
         if let problem = recorder.problem { return problem }
-        if recorder.isRecording { return "Press the new keys, with ⌘, ⌃ or ⌥. Esc cancels." }
+        if recorder.isRecording { return "Press the new keys, with ⌘, ⌃ or ⌥, or a function key. Esc cancels." }
+        if let note = recorder.note { return note }
         return "Opens and closes Skyfall from any app. Click to change it."
     }
 

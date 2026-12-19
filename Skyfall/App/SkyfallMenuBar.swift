@@ -94,11 +94,6 @@ final class SkyfallMenuBar: NSObject, NSMenuDelegate {
                 self?.controller.settings.claudeModel = model.id
             }
         }))
-        menu.addItem(submenu("Pointer Speed", symbol: "cursorarrow.click.2", PilotPointerSpeed.allCases.map { speed in
-            choice(speed.title, on: settings.pointerSpeed == speed) { [weak self] in
-                self?.controller.settings.pointerSpeed = speed
-            }
-        }))
         menu.addItem(submenu("Options", symbol: "slider.horizontal.3", [
             toggle("Pause Before Sending, Deleting or Paying", \.safetyPauses),
             toggle("Use Skyfall's Own Cursor", \.ownCursor),

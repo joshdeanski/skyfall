@@ -6,13 +6,16 @@ import SwiftUI
 /// Skyfall's Settings window: a sidebar of sections on the left, and a grouped form for the one
 /// chosen on the right, the way System Settings is laid out.
 struct SkyfallSettingsView: View {
+    static let sidebarWidth: CGFloat = 190
     @Bindable var model: SettingsModel
 
     var body: some View {
-        HSplitView {
+        // A sidebar of fixed width: it doesn't drag.
+        HStack(spacing: 0) {
             SettingsSidebar(model: model)
-                .frame(minWidth: 210, idealWidth: 232, maxWidth: 280, maxHeight: .infinity)
-
+                .frame(width: Self.sidebarWidth)
+                .frame(maxHeight: .infinity)
+            Divider()
             detail
                 .frame(minWidth: 540, maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
                 .background(Color(nsColor: .windowBackgroundColor))
@@ -312,7 +315,7 @@ private struct GeneralSettings: View {
     }
 
     private func binding<Value>(_ keyPath: WritableKeyPath<PilotSettings, Value>) -> Binding<Value> {
-        Binding(get: { controller.settings[keyPath: keyPath] }, set: { controller.settings[keyPath: keyPath] = $0 })
+        Live.binding(controller, (\PilotController.settings).appending(path: keyPath))
     }
 }
 
@@ -347,10 +350,6 @@ private struct BehaviourSettings: View {
             }
 
             Section {
-                Picker("Pointer speed", selection: binding(\.pointerSpeed)) {
-                    ForEach(PilotPointerSpeed.allCases) { Text($0.title).tag($0) }
-                }
-                .pickerStyle(.segmented)
                 Toggle("Pause before sending, deleting or paying", isOn: binding(\.safetyPauses))
                 if controller.settings.safetyPauses {
                     Stepper(value: binding(\.confirmationSeconds), in: 1...10, step: 1) {
@@ -368,7 +367,7 @@ private struct BehaviourSettings: View {
     }
 
     private func binding<Value>(_ keyPath: WritableKeyPath<PilotSettings, Value>) -> Binding<Value> {
-        Binding(get: { controller.settings[keyPath: keyPath] }, set: { controller.settings[keyPath: keyPath] = $0 })
+        Live.binding(controller, (\PilotController.settings).appending(path: keyPath))
     }
 }
 
@@ -402,7 +401,7 @@ private struct LookSettings: View {
     }
 
     private func binding<Value>(_ keyPath: WritableKeyPath<PilotSettings, Value>) -> Binding<Value> {
-        Binding(get: { controller.settings[keyPath: keyPath] }, set: { controller.settings[keyPath: keyPath] = $0 })
+        Live.binding(controller, (\PilotController.settings).appending(path: keyPath))
     }
 }
 

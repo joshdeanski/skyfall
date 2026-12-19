@@ -390,7 +390,8 @@ final class PilotController {
         if !settings.ownCursor { input.returnPointer() }
         input.usesOwnCursor = settings.ownCursor
         overlay.showsEdgeGlow = settings.edgeGlow
-        input.pointerSpeed = settings.pointerSpeed.pointsPerSecond
+        // Pointer speed isn't a choice any more: Normal, quick enough to follow.
+        input.pointerSpeed = PilotPointerSpeed.normal.pointsPerSecond
         executor.confirmationSeconds = settings.confirmationSeconds
         executor.safetyChecksEnabled = settings.safetyPauses
         applyCaptureHiding()

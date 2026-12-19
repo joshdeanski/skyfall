@@ -59,12 +59,17 @@ final class SkyfallShortcutTests: XCTestCase {
         XCTAssertEqual(key(kVK_Option, [.option, .control]).refusal(reserved: []), .notAKey)
     }
 
-    func testNotOtherAppsCommandsOrTyping() {
-        XCTAssertEqual(key(kVK_ANSI_C, [.command]).refusal(reserved: []), .appCommand)
-        XCTAssertEqual(key(kVK_ANSI_Q, [.command]).refusal(reserved: []), .appCommand)
-        XCTAssertEqual(key(kVK_ANSI_Z, [.command, .shift]).refusal(reserved: []), .appCommand)
-        XCTAssertEqual(key(kVK_ANSI_E, [.option]).refusal(reserved: []), .typesCharacter)
-        XCTAssertEqual(key(kVK_ANSI_2, [.option, .shift]).refusal(reserved: []), .typesCharacter)
+    /// ⌘1 and the like are allowed, as in other launcher apps, with a word about what other apps lose.
+    func testOtherAppsCommandsAndTypingAreAllowedWithACaution() {
+        for shortcut in [key(kVK_ANSI_1, [.command]), key(kVK_ANSI_K, [.command]), key(kVK_ANSI_Z, [.command, .shift]), key(kVK_ANSI_E, [.option])] {
+            XCTAssertNil(shortcut.refusal(reserved: []), shortcut.displayString)
+            XCTAssertNotNil(shortcut.caution, shortcut.displayString)
+        }
+        XCTAssertNil(key(kVK_ANSI_1, [.control]).caution)
+        XCTAssertNil(key(kVK_Space, [.control, .option]).caution)
+        // A function key on its own, but not a letter.
+        XCTAssertNil(key(kVK_F5, []).refusal(reserved: []))
+        XCTAssertEqual(key(kVK_ANSI_K, []).refusal(reserved: []), .needsModifier)
         XCTAssertEqual(key(kVK_Tab, [.command]).refusal(reserved: []), .system)
         XCTAssertEqual(key(kVK_Tab, [.command, .shift]).refusal(reserved: []), .system)
     }
@@ -79,7 +84,7 @@ final class SkyfallShortcutTests: XCTestCase {
     }
 
     func testEveryMessageSaysWhy() {
-        let refusals: [Shortcut.Refusal] = [.notAKey, .needsModifier, .spotlight, .system, .appCommand, .typesCharacter]
+        let refusals: [Shortcut.Refusal] = [.notAKey, .needsModifier, .spotlight, .system]
         for refusal in refusals {
             XCTAssertFalse(refusal.message("⌘C").isEmpty)
         }
@@ -121,10 +126,6 @@ final class SkyfallShortcutRecorderTests: XCTestCase {
         recorder.handle(press(kVK_Space, [.command], " "))
         XCTAssertTrue(recorder.isRecording)
         XCTAssertEqual(recorder.problem, PilotHotKey.Shortcut.Refusal.spotlight.message("⌘Space"))
-
-        recorder.handle(press(kVK_ANSI_C, [.command], "c"))
-        XCTAssertTrue(recorder.isRecording)
-        XCTAssertEqual(recorder.problem?.contains("command in other apps"), true)
 
         recorder.handle(press(kVK_ANSI_K, [], "k"))
         XCTAssertTrue(recorder.isRecording)

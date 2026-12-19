@@ -29,10 +29,7 @@ struct VoiceSettingsView: View {
     var body: some View {
         Form {
             Section {
-                Toggle("Speak replies out loud", isOn: Binding(
-                    get: { controller.settings.speakReplies },
-                    set: { controller.settings.speakReplies = $0 }
-                ))
+                Toggle("Speak replies out loud", isOn: Live.binding(controller, \PilotController.settings.speakReplies))
                 Picker("Voice", selection: providerBinding) {
                     ForEach(SpeechProvider.allCases) { Text($0.title).tag($0) }
                 }
@@ -82,8 +79,8 @@ struct VoiceSettingsView: View {
     // MARK: - Provider
 
     private var providerBinding: Binding<SpeechProvider> {
-        Binding(
-            get: { speech.provider },
+        Live.binding(
+            controller, \PilotController.settings.speech.provider,
             set: { provider in
                 guard speech.provider != provider else { return }
                 update { $0.provider = provider }
@@ -541,8 +538,8 @@ struct VoiceSettingsView: View {
     }
 
     private func openRouterSpeedBinding(_ model: OpenRouterTTSModel) -> Binding<Double> {
-        Binding(
-            get: { model.supportsSpeed ? speech.openRouterTTSSpeed : speech.openRouterPlaybackRate },
+        Live.binding(
+            controller, model.supportsSpeed ? \PilotController.settings.speech.openRouterTTSSpeed : \PilotController.settings.speech.openRouterPlaybackRate,
             set: { value in
                 update {
                     if model.supportsSpeed {
@@ -676,10 +673,7 @@ struct VoiceSettingsView: View {
     }
 
     private func settingBinding<T>(_ keyPath: WritableKeyPath<SpeechSettings, T>) -> Binding<T> {
-        Binding(
-            get: { controller.settings.speech[keyPath: keyPath] },
-            set: { value in update { $0[keyPath: keyPath] = value } }
-        )
+        Live.binding(controller, (\PilotController.settings.speech).appending(path: keyPath), set: { value in update { $0[keyPath: keyPath] = value } })
     }
 
     private func problem(_ message: String, retry: @escaping () -> Void) -> some View {

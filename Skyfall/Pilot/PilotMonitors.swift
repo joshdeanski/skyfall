@@ -282,19 +282,13 @@ final class PilotHotKey {
             case spotlight
             /// One of macOS's own shortcuts, from Keyboard Shortcuts in System Settings, or the app switcher.
             case system
-            /// ⌘ and a letter is a command in every app, like ⌘C.
-            case appCommand
-            /// ⌥ and a letter types a character, like ⌥E for an accent.
-            case typesCharacter
 
             func message(_ shortcut: String) -> String {
                 switch self {
-                case .notAKey: "Press a key along with ⌘, ⌃ or ⌥."
+                case .notAKey: "Press a key along with ⌘, ⌃ or ⌥, or a function key."
                 case .needsModifier: "\(shortcut) needs ⌘, ⌃ or ⌥ too, or it would fire as you type."
                 case .spotlight: "⌘Space opens Spotlight. Try ⌃⌥Space instead."
                 case .system: "\(shortcut) is one of macOS's own shortcuts. Try another."
-                case .appCommand: "\(shortcut) is a command in other apps. Add ⌃ or ⌥."
-                case .typesCharacter: "\(shortcut) types a character. Add ⌃ or ⌘."
                 }
             }
         }
@@ -320,17 +314,31 @@ final class PilotHotKey {
             let code = Int(keyCode), held = modifiers & Self.modifierMask
             let command = UInt32(cmdKey), shift = UInt32(shiftKey), option = UInt32(optionKey)
             if code == kVK_Escape || Self.modifierKeys.contains(code) { return .notAKey }
-            if held & UInt32(cmdKey | controlKey | optionKey) == 0 { return .needsModifier }
+            // A function key works on its own, as F5 does.
+            if held & UInt32(cmdKey | controlKey | optionKey) == 0, !Self.functionKeys.contains(code) { return .needsModifier }
             if code == kVK_Space, held == command { return .spotlight }
             if reserved.contains(where: { $0.keyCode == keyCode && $0.modifiers & Self.modifierMask == held }) { return .system }
             // The app switcher isn't in the list macOS gives.
             if code == kVK_Tab, held & ~shift == command { return .system }
-            if Self.characterKeys.contains(code) {
-                if held & ~shift == command { return .appCommand }
-                if held & ~shift == option { return .typesCharacter }
-            }
             return nil
         }
+
+        /// What taking this shortcut costs, when it's allowed but other apps lose something. ⌘1 or ⌘K are
+        /// fine, as in other launcher apps, but then they open Skyfall everywhere.
+        var caution: String? {
+            let code = Int(keyCode), held = modifiers & Self.modifierMask
+            let command = UInt32(cmdKey), shift = UInt32(shiftKey), option = UInt32(optionKey)
+            guard Self.characterKeys.contains(code) else { return nil }
+            if held & ~shift == command { return "\(displayString) now opens Skyfall in every app, so apps won't get \(displayString) any more." }
+            if held & ~shift == option { return "\(displayString) now opens Skyfall, so it won't type its character any more." }
+            return nil
+        }
+
+        /// F1 to F20, which can open Skyfall without ⌘, ⌃ or ⌥.
+        static let functionKeys: Set<Int> = [
+            kVK_F1, kVK_F2, kVK_F3, kVK_F4, kVK_F5, kVK_F6, kVK_F7, kVK_F8, kVK_F9, kVK_F10,
+            kVK_F11, kVK_F12, kVK_F13, kVK_F14, kVK_F15, kVK_F16, kVK_F17, kVK_F18, kVK_F19, kVK_F20
+        ]
 
         /// macOS's own shortcuts that are turned on, such as Spotlight's and the screenshot keys.
         static func systemShortcuts() -> [Shortcut] {
