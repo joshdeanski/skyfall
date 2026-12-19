@@ -8,8 +8,9 @@ or labels things on your screen to show you where they are. Move the mouse at an
 
 Skyfall lives in the menu bar. Press **⌃⌥Space** to open it; you can change the shortcut in Settings.
 
-> Skyfall controls your mouse and keyboard. It never sends, posts, orders or pays for anything unless you
-> asked it to, it never types passwords, and it hands CAPTCHAs back to you. Moving the mouse stops it at once.
+> Skyfall controls your mouse and keyboard. It's told never to send, post, order or pay for anything unless
+> you asked it to (with **safety pauses** on in Settings, that's also enforced in code), it never types
+> passwords, and it hands CAPTCHAs back to you. Moving the mouse while it works stops it at once.
 
 ## What it can do
 
@@ -20,7 +21,12 @@ Skyfall lives in the menu bar. Press **⌃⌥Space** to open it; you can change 
 - **Take you through something:** a tour, slides or results, part by part, giving you time to read each one,
   to the end.
 - **Keep going:** "switch between these two every 15 seconds until I say stop", "play until the game's over".
-- **Take dictation** into whatever text field you're in, and edit it by voice ("make that a list").
+- **Learn your apps:** when something in an app takes it more than one try, it keeps a line on what worked
+  and is told it next time. The notes stay on your Mac; see or forget them in Settings → Look & Logs.
+- **Read its replies out** in the Mac's voice, an ElevenLabs voice or an OpenRouter one. Start talking and it
+  stops.
+- **Type what you say** into the text box you're in, and edit it by voice ("make that a list"). Off by
+  default: turn on "Type what I say into the text box I'm in" in Settings → Listening & Behaviour.
 - **Get out of the way:** a small pill at the top of the screen, its own pointer, and nothing else.
 
 ## What you need
@@ -33,6 +39,8 @@ Skyfall lives in the menu bar. Press **⌃⌥Space** to open it; you can change 
   name and checks the work. Skyfall is much quicker with it, and some features need it.
 - Optional: **Parakeet** (NVIDIA Parakeet TDT 0.6B v3, about 460 MB, downloaded from Settings) hears short
   commands more accurately than Apple's speech engine. Everything you say is turned into words on your Mac.
+- Optional: an **ElevenLabs** or **OpenRouter** key, for a better voice when replies are read out
+  (Settings → Voice). Without one, the Mac's own voice is used.
 
 ## Build and run
 
@@ -64,6 +72,7 @@ again after each rebuild. To keep them, sign with your own certificate: copy
   apps and open windows.
 - **TypeSafe**, if you add a key, gets a picture of your front window, what you said and your app names each
   time you ask for something.
+- **ElevenLabs** or **OpenRouter**, if you chose one for the voice, gets the text of each reply that's read out.
 - Nothing else leaves your Mac. Speech is turned into words on your Mac. Keys are kept in your Keychain.
 - Each session is logged in `~/Library/Logs/Skyfall` (screenshots in it are deleted after 7 days), so you
   can see what it heard, saw and did. Logs never leave your Mac.
@@ -78,6 +87,10 @@ again after each rebuild. To keep them, sign with your own certificate: copy
   itself or by Claude Opus looking at pictures from before and after. It takes over the Mac, waits until
   nobody has touched it for two minutes, and stops when the mouse moves. `quick` runs 47 tasks in about 12
   minutes; `full` runs all of them. Reports go to `~/Library/Logs/Skyfall/Tests`.
+- **Replaying requests** (`Skyfall.app/Contents/MacOS/Skyfall -quiet -pilotReplay spec.json`): sends Claude
+  real requests with the screenshots they were made on, exactly as a job's first step is sent, and writes what
+  it would have done and how long it took. For measuring a change to the prompt or settings without touching
+  the screen. See `PilotReplay.swift`.
 - **The real-world test** (`Scripts/test-skyfall.sh real`): 48 tasks with your own apps, accounts, files and
   real websites, and nothing fenced off but paying. It reads, writes and deletes real things (all named
   "Skyfall test …") and tidies up after itself. Email is sent only to addresses you give in
@@ -86,14 +99,19 @@ again after each rebuild. To keep them, sign with your own certificate: copy
 ## How far it is
 
 On the real-world test (48 everyday tasks with real apps, accounts and sites), Skyfall got 37 of 48 right on
-Claude Haiku 5.5 and 35 of 48 on Claude Sonnet 5.5, with nothing sent that wasn't asked for. Typically it
-starts acting about 3 seconds after you stop talking. What still goes wrong:
+Claude Haiku 5.5 and 35 of 48 on Claude Sonnet 5.5, with nothing sent that wasn't asked for. Something
+simple that Jev does by itself takes about 2 seconds from your last word; when Claude does it, each of its
+replies starts acting about a second after it gets the screen. What still goes wrong:
 
 - **Mishearing.** A word that sounds like another ("old" and "hold") is taken as the other when both speech
   engines agree.
 - **Small slips by the model.** A wrong date when editing an event, the whole sentence used as a reminder's
   title, a click in a note's text instead of its search box.
 - **Asking instead of doing** when two things have similar names.
+- **One extra look at the end.** Claude almost always checks the screen once more before saying it's done,
+  which adds about a second to most jobs.
+- **Big jobs in busy apps** (editing a video, say) are slow, and menu items that are greyed out until you
+  click into the right panel trip it up.
 
 Add a task for anything that goes wrong for you, as described in [docs/HOW_IT_WORKS.md](docs/HOW_IT_WORKS.md).
 

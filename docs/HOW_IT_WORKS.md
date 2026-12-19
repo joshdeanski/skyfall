@@ -18,29 +18,36 @@ against unit tests passing.
    invented words in noise (`PilotVoice`). What the Mac itself is playing is filtered out (`PilotSystemAudioListener`).
    Typing goes the same way from the box in the pill.
 2. **What it's for.** Jev (TypeSafe's quick model) is asked, in one request, whether the sentence is finished,
-   whether it's words to type, a change to the text, something said to someone else, or a request; what kind
-   of request; and what it would take (`PilotJev.heard`, `PilotJev.prepare`). Text fields are edited directly
-   through Accessibility, without pictures (`PilotField`, `PilotWriter`, `PilotScribe`).
+   whether it's words to type (only with typing what's said turned on in Settings; it's off by default), a
+   change to the text, something said to someone else, or a request; what kind of request; and what it would
+   take (`PilotJev.heard`, `PilotJev.prepare`). A sentence ending on "with", "and", "about" and the like is
+   always waited on. A word after "go to" or "open" that sounds like exactly one open app's name becomes that
+   app ("go to court" with Claude open; `PilotSoundAlike`). Text fields are edited directly through
+   Accessibility, without pictures (`PilotField`, `PilotWriter`, `PilotScribe`).
 3. **One simple action** (a click, a scroll, opening an app or a site, moving a window, pointing something out)
    Jev does by itself (`PilotJev.decide`). Claude's first reply starts at the same time and is thrown away if
    Jev could do it.
 4. **Anything else is Claude's** (`PilotClaudeBrain`). Claude gets a clean screenshot and answers with a chain
    of actions through Anthropic's `computer_toolset_20260801` plus Skyfall's own tools (`open`, `click_on`,
-   `expect`, `look`, `take_dictation`, `drag_path`, `menu`, `place_window`, `wait_exactly`, `let_them_read`,
-   `draw`, `erase`, `done`). Each action runs as it streams in. Clicks are checked against what changed on
-   screen; a click that did nothing calls off the rest of the reply. Then Claude sees the screen again.
+   `expect`, `look`, `take_dictation` (only with typing what's said on), `drag_path`, `menu`, `place_window`,
+   `wait_exactly`, `let_them_read`, `draw`, `erase`, `done`). Claude doesn't think before acting unless the job
+   has had two failed steps or has a goal to reach (see below). Each action runs as it streams in, and each
+   waits for the screen to settle after the one before. Clicks are checked against what changed on screen; a
+   click that did nothing calls off the rest of the reply. Then Claude sees the screen again.
 5. **Finishing.** `done` can say what the screen should show; Jev checks it. A job that goes to an end, or
    until the user says stop, can't be finished early (`PilotPace`, `stillToGo`).
 
 The whole conversation of a job is kept (`PilotJobMemory`), so "a bit higher" or "keep going" builds on
-everything that was tried. A new job starts fresh.
+everything that was tried, up to the last six screenshots and about 50,000 characters. A new job starts fresh.
 
 ## Rules kept in code, not only in the prompt
 
 Smaller models don't always keep to their instructions, so what matters is enforced:
 
-- **Nothing is sent, posted, ordered or paid for** unless what the user said asks for it (`maySend`,
-  `wouldSend`). Keys that can't be seen to land, such as Return after Tab, are held back (`PilotBlindKeys`).
+- **Nothing is sent, posted, ordered or paid for** unless what the user said asks for it. Claude is told so
+  always; with safety pauses on in Settings it's also enforced (`maySend`, `wouldSend`). "Ask Claude" or
+  "send it" with nothing after it means what the user said just before. Keys that can't be seen to land, such
+  as Return after Tab, are held back (`PilotBlindKeys`).
 - **Made-up addresses** become the site's front page (`openSite`); a tab that's open already is used again
   (`PilotTabs`).
 - **Walk-throughs** (tours, slides, results): `let_them_read` waits while anything plays or loads (Jev looks),
@@ -49,6 +56,11 @@ Smaller models don't always keep to their instructions, so what matters is enfor
   to skip nothing. A finish is turned down while Jev sees a way on, something still playing, or the message
   offering to carry on (`PilotPace`, `PilotAhead`).
 - **Until-stop jobs** ("every 15 seconds until I say stop") can't be finished by the model at all.
+- **A tour, an until-stop job or a goal ends with the next new request** in the job, unless Jev hears that the
+  words only carry it on ("keep going", "next"; `carry_on`). Otherwise a tour's reading pauses held up later
+  requests, and the job wouldn't end while a video played.
+- **A fourth click on the same spot in one request is refused,** and Claude is told to try another way, except
+  in jobs that go on (a tour's Next button, a game).
 - **A finish has to cover the whole request.** When the model says what the screen will show once it's done
   (`finished_if`, or `shows` on `done`), Jev first asks whether that is the end of everything asked or only a
   point on the way (`coversAll`): "a compose window, filled in" doesn't finish "send me an email". Once per
@@ -57,14 +69,15 @@ Smaller models don't always keep to their instructions, so what matters is enfor
   not when nothing was done.
 - **It learns each app as it's used.** When something in an app took more than one try, Claude can leave
   a line for next time in `done`'s `learned` ("App: what worked"). The next job in that app gets those lines
-  with its menus (`PilotAppNotes`, kept in Skyfall's Application Support folder, up to 12 per app). Nothing
+  with its menus (`PilotAppNotes`, kept in Skyfall's Application Support folder, up to 20 per app; a note about
+  the same thing as an older one takes its place, so one tip said seven ways can't push the rest out). Nothing
   about any app is written into Skyfall; Settings → Look & Logs shows the notes or forgets them. A quick
   model also reads the job's steps in the background after a couple of failed ones, and when the user stops a
   job, and keeps what worked; a note made during a job is told to Claude on its next step, so a long job
   doesn't repeat its mistake. Claude is never held up for it.
 - **"Put it back the way it was" goes to Claude**, never to Jev's quick click: only Claude knows how it was.
 - **Waits the model picks a length for**, when the user gave no time, become a reading wait or a plain wait.
-- **What's said to Skyfall is never typed.** In a text field, speech is typed unless it's a command about the
+- **What's said to Skyfall is never typed.** With typing what's said on, in a text field speech is typed unless it's a command about the
   text, a request, or said to Skyfall itself: by name at the start or the end ("Skyfall, …", "…, Skyfall?"),
   or plainly (Jev's `to_me`). "Today I tested Skyfall" is about it, so it's typed. While dictating, everything
   is typed except Skyfall's name, a short "send it", or something plainly for Skyfall (`whileDictating`).
@@ -73,6 +86,11 @@ Smaller models don't always keep to their instructions, so what matters is enfor
 - **A click counts as missed only when Jev is sure nothing happened.** Unsure answers came on clicks that had
   worked. A second click on the same spot (a tool picked again) needs no visible change.
 - **A spinner doesn't end a wait:** after a small change, a bigger one gets a moment to come (a Save dialog).
+- **A wait of a second or less is for the last action to show:** it ends once that has shown and settled, or
+  after 0.6 s if nothing does. Longer waits are for what comes later, such as an opponent's move.
+- **Skyfall's own windows are only read on the main thread.** macOS answers accessibility questions about an
+  app's own windows on the asking thread, and SwiftUI then works out their views there, which crashes off the
+  main thread (`PilotAccessibility.mayRead`).
 - **Its own message, read out in the room, isn't taken as the user's answer** (`readsOut`): at least 8 words,
   three quarters of them in the message's own order. A short request that shares words with the last message
   ("delete the dentist appointment") is still a request.
@@ -82,7 +100,12 @@ Smaller models don't always keep to their instructions, so what matters is enfor
 ## On the screen
 
 - **The pill** (`PilotCapsuleView`) at the top: Listening, Working, Waiting, Standby. Moving the mouse stops
-  Skyfall; Esc twice too.
+  Skyfall once it has started doing things (not while it only thinks or talks); Esc twice too.
+- **Replies** show above the pill for as long as they take to read (4–10 s), cut to two sentences. They can be
+  read out in the Mac's voice or an ElevenLabs or OpenRouter voice (`SpeechSpeaker`, `TTSService`); talking
+  stops the reading, and Skyfall's own words coming back through the microphone are ignored.
+- **The glow** round the screen while it works is drawn once in a window of its own and left out of what
+  Skyfall and Claude see (`PilotGlow`).
 - **Its own pointer**, and your pointer is hidden while it works (`PilotInput`, `PilotOverlay`).
 - **Drawings** (`PilotMarks`, `PilotOverlay`): rings, boxes, arrows, lines, labels, notes, ticked lists, and
   callouts (a label outside the window with an arrow to the thing), in a few colours. Things are named, and Jev
