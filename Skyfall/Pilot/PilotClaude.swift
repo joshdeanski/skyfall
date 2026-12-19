@@ -158,10 +158,12 @@ final class PilotClaudeBrain: PilotBrain {
     heard may be spelled differently. If something didn't work, find out why; don't \
     just repeat it. Before you rename, move, delete or change a file, folder, note, event or \
     message, make sure it's the one they named. If nothing has that name and nothing is plainly \
-    the same thing misheard, tell them what's there instead of using something else.
+    the same thing misheard, tell them what's there instead of using something else. When they \
+    ask for all of something, do all of it.
 
-    Before switching something on or off, look at how it is now, up close if it's small. If it's \
-    already the way they want it, leave it alone.
+    Before switching something on or off, look at how it is now, up close if it's small, and say \
+    in a few words how it was, so you can put it back if they ask. If it's already the way they \
+    want it, leave it alone.
 
     Do all of what was asked, then stop: put `done` in the same reply as your last actions \
     instead of looking once more. When the \
@@ -975,7 +977,7 @@ final class PilotClaudeBrain: PilotBrain {
     /// when Claude has said so often enough in a row with nothing done in between.
     /// `unseen`: it ended with nothing to tell them, or straight after acting, so nobody has looked.
     private func stillToGo(_ message: String, unseen: Bool = false) async throws -> String? {
-        guard memory.pace.mayRefuse else { return unseen ? try await notAllDone(message) : nil }
+        guard memory.pace.mayRefuse else { return try await notAllDone(message, unseen: unseen) }
         if memory.pace.untilStopped {
             memory.pace.refuse()
             desk.note("Not finished: it goes on until they say stop.")
@@ -1003,18 +1005,29 @@ final class PilotClaudeBrain: PilotBrain {
     /// Jev looks before `done` is taken: a job that ended short of what was asked was the most common
     /// miss of a night on Haiku (19 December 2026). Not for a question back to them, nor after drawing,
     /// which Jev's pictures don't show.
-    private func notAllDone(_ message: String) async throws -> String? {
+    /// After Claude has looked, only its own words are checked: a reply that owns up to part not being
+    /// done is turned down once too.
+    private func notAllDone(_ message: String, unseen: Bool) async throws -> String? {
         guard let jev, memory.acted, !memory.doneDoubted, !memory.drew, !message.hasSuffix("?"), !desk.hasNewWords else { return nil }
         let request = memory.asked.joined(separator: " / ")
-        let yes: Double
-        do { yes = try await jev.allDone(request, reply: message) } catch where !Task.isCancelled {
+        do {
+            if unseen {
+                let yes = try await jev.allDone(request, reply: message)
+                desk.note(String(format: "Jev: all of it done %.2f", yes))
+                guard yes < Self.surelyNotDone else { return nil }
+                memory.doneDoubted = true
+                return "Not finished: the screen doesn't show all of “\(request)” done. Look at what's still missing and do it. If it can't be done, say why in `done`."
+            }
+            guard !message.isEmpty else { return nil }
+            let undone = try await jev.leavesUndone(request, reply: message)
+            desk.note(String(format: "Jev: says part isn't done %.2f", undone))
+            guard undone >= PilotJev.yes else { return nil }
+            memory.doneDoubted = true
+            return "Not finished: you say part of “\(request)” isn't done. They asked for all of it, so do the rest now. Only if it truly can't be done, say why in `done`."
+        } catch where !Task.isCancelled {
             desk.note("Jev couldn't check it was done: \(error.localizedDescription)")
             return nil
         }
-        desk.note(String(format: "Jev: all of it done %.2f", yes))
-        guard yes < Self.surelyNotDone else { return nil }
-        memory.doneDoubted = true
-        return "Not finished: the screen doesn't show all of “\(request)” done. Look at what's still missing and do it. If it can't be done, say why in `done`."
     }
     static let surelyNotDone = 0.2
 

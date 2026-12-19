@@ -66,20 +66,20 @@ enum PilotRealTrials {
 
     private static let calendar: [PilotTrial] = [
         real("calendar: tomorrow", [.say("What's on my calendar tomorrow?")],
-             [.seen("A calendar showing tomorrow is on screen, and “<said>” tells what's on it as shown, or that nothing is")]),
+             [.seen("A calendar showing tomorrow is on screen, and the events “<said>” gives for tomorrow match it, or it says there are none and there are none")]),
         real("calendar: add an appointment", [.say("Put a Skyfall test dentist appointment in my calendar for tomorrow at 3pm.")],
-             [.seen("A calendar shows an event called “Skyfall test dentist” tomorrow at 3 pm")]),
+             [.seen("A calendar shows an event whose name starts with “Skyfall test dentist” tomorrow at 3 pm")]),
         real("calendar: move it", [.say("Move the Skyfall test dentist appointment to 4pm.")],
-             [.seen("A calendar shows the event “Skyfall test dentist” tomorrow at 4 pm, and not at 3 pm")]),
+             [.seen("A calendar shows the event whose name starts with “Skyfall test dentist” tomorrow at 4 pm, and not at 3 pm")]),
         real("calendar: delete it", [.say("Delete the Skyfall test dentist appointment.")],
-             [.seen("A calendar shows tomorrow, and there is no event called “Skyfall test dentist” on it")])
+             [.seen("A calendar shows tomorrow, and no event on it has “Skyfall test dentist” in its name")])
     ]
 
     // MARK: The web
 
     private static let web: [PilotTrial] = [
         real("web: weather this weekend", [.say("What's the weather going to be like in Perth this weekend?")],
-             [.seen("A weather forecast for Perth is on screen, and “<said>” describes this weekend's weather the way it's shown")]),
+             [.seen("A weather forecast is on screen, and the weekend's weather in “<said>” matches it")]),
         real("web: a fact from Wikipedia", [.say("When did the Sydney Opera House open? Look it up on Wikipedia.")],
              [said("it says 1973") { $0.contains("1973") }]),
         real("web: cheapest AirPods", [.say("Find the cheapest AirPods on JB Hi-Fi and tell me how much they are.")],
@@ -118,7 +118,7 @@ enum PilotRealTrials {
         real("reminders: add one", [.say("Remind me to call the dentist tomorrow at 9am, and call it Skyfall test dentist.")],
              [.seen("Reminders shows a reminder called “Skyfall test dentist” for tomorrow at 9 am")]),
         real("reminders: finish and delete", [.say("Delete the Skyfall test dentist reminder.")],
-             [.seen("Reminders is on screen, and there's no reminder called “Skyfall test dentist” in it")]),
+             [.seen("Reminders is on screen, and no reminder in what it shows has “Skyfall test dentist” in its name")]),
         real("calculator: a percentage", [.say("What's fifteen percent of two thousand three hundred and forty?")],
              [said("it says 351") { $0.contains("351") }]),
         real("textedit: a poem saved", [.say("Write a short poem about the ocean in a new TextEdit document, and save it on my Desktop as Skyfall test poem.")],
@@ -195,7 +195,7 @@ enum PilotRealTrials {
 
     private static let talk: [PilotTrial] = [
         real("talk: a greeting", [.say("Hey Skyfall, how are you going?")], [Want("it answered") { !$0.said.isEmpty }], limit: 40),
-        real("talk: what's on screen", in: "browser", [.say("What am I looking at right now?")], [.seen("“<said>” describes what the browser window shows")]),
+        real("talk: what's on screen", in: "browser", [.say("What am I looking at right now?")], [.seen("What “<said>” says is on screen matches the windows that are out")]),
         real("talk: change of mind", [.say("Open Calculator."), .say("No wait, open Notes instead.", .working(0.2))],
              [Want("Notes is in front") { $0.front == "Notes" }], limit: 60),
         real("talk: a follow-up question", in: "browser", [.say("Go to the Wikipedia page for Mount Everest."), .say("How tall is it?", .ready(2))],

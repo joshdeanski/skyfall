@@ -267,6 +267,21 @@ final class PilotJev {
         return try await client.ask(["request": request, "reply": reply.isEmpty ? "(nothing)" : reply], pictures: ["screen": picture.jpeg], ["done": Self.allDone])["done"]?.yes ?? 1
     }
 
+    /// Haiku wrote a whole email it was asked to send, then said "I haven't sent it" and stopped (19
+    /// December 2026). On jev-1.16.0, replies owning up to a part not done were 0.98 and up; done ones 0.1
+    /// and under.
+    static let leftUndone: [String: Any] = [
+        "type": "noul",
+        "instructions": "`request` is what someone asked an assistant on their Mac to do, and `reply` is what it's about to tell them. Does `reply` say that part of what they asked for hasn't been done?",
+        "criteria": ["true": "It says it didn't do, didn't finish or held back some of what `request` asks for.",
+                     "false": "It says it did what was asked, or it answers what they asked."]
+    ]
+
+    /// How sure it is that the reply owns up to part of the request not being done. Words only: quick.
+    func leavesUndone(_ request: String, reply: String) async throws -> Double {
+        try await client.ask(["request": request, "reply": reply], pictures: [:], ["undone": Self.leftUndone])["undone"]?.yes ?? 0
+    }
+
     /// Whether what Claude said to look for is the end of the whole request, not a step on the way.
     func coversAll(_ expected: String, of request: String) async throws -> Double {
         let answers = try await client.ask(["request": request, "expected": expected], pictures: [:], ["all_of_it": Self.allOfIt])
