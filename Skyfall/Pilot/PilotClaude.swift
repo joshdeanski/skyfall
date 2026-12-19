@@ -22,6 +22,8 @@ final class PilotJobMemory {
     fileprivate var lastUsed = Date.distantPast
     /// What kind of job it is, and how far the user has been able to read.
     fileprivate(set) var pace = PilotPace()
+    /// The pace before a new request in the job, given back if Jev hears that it only carries on.
+    fileprivate var paceBefore: PilotPace?
     /// Jev has once doubted that this job is done: Claude's next word on it stands.
     fileprivate var doneDoubted = false
     /// Something was drawn in this job, which Jev's pictures of the screen don't show.
@@ -53,7 +55,7 @@ final class PilotJobMemory {
 
     fileprivate func assumesItGoesOn(in app: String) -> Bool { app == self.app && Date().timeIntervalSince(lastUsed) < Self.assumed }
 
-    func startOver() { messages = []; asked = []; situation = PilotSituation(); pace = PilotPace() }
+    func startOver() { messages = []; asked = []; situation = PilotSituation(); pace = PilotPace(); paceBefore = nil }
 }
 
 /// The Mac as the Claude engine needs it: a clean picture of the screen, and one way to act on it.
@@ -495,6 +497,14 @@ final class PilotClaudeBrain: PilotBrain {
             parts = since.isEmpty ? [] : ["Since then:\n" + since.joined(separator: "\n")]
             // An answer comes with the whole exchange so far, which is already in here.
             let answer = task.range(of: PilotPrompt.answeredMarker, options: .backwards).map { String(task[$0.upperBound...]) }
+            if answer == nil {
+                // A new request: a tour, "until I say stop" or a goal from before ends here, unless
+                // Jev hears these words start one again or only carry it on (see `learn`). A tour's
+                // pace stuck to six later requests: muting a video waited 9 s for reading, a message
+                // waited 8 s to be sent, and the job wouldn't end while a video played (19 December 2026).
+                memory.paceBefore = memory.pace
+                memory.pace = PilotPace()
+            }
             parts += ["App in front: \(desk.inFront)."] + news + (memory.pace.walksThrough ? [Self.walkThrough] : []) + (memory.pace.goal != nil ? [Self.keepAtIt] : [])
                 + [(answer == nil ? "The user says: " : "The user answers: ") + (answer ?? task) + heard]
             memory.asked.append(answer ?? task)
@@ -1090,7 +1100,16 @@ final class PilotClaudeBrain: PilotBrain {
     static let keepAtIt = "Keep at this until it's reached, however many steps it takes. When something has to happen first, such as someone else's turn, `wait` for the screen to change, then go on. Finish only once it's reached, or they say stop."
 
     /// What Jev made of the request, for the job as a whole.
-    private func learn(_ heard: (walk: Double, untilStop: Double, timed: Double, toEnd: Double)) {
+    private func learn(_ heard: (walk: Double, untilStop: Double, timed: Double, toEnd: Double, carryOn: Double)) {
+        if let kept = memory.paceBefore {
+            memory.paceBefore = nil
+            if heard.carryOn >= PilotJev.yes, kept.keepsGoing {
+                memory.pace = kept
+                desk.note("Carries on with what was going on.")
+            } else if kept.keepsGoing {
+                desk.note("A new request: what was going on before ends here.")
+            }
+        }
         let before = memory.pace
         memory.pace.heard(walk: heard.walk, untilStop: heard.untilStop, timed: heard.timed, toEnd: heard.toEnd, said: memory.asked.last ?? "")
         if memory.pace.walksThrough, !before.walksThrough {

@@ -362,6 +362,16 @@ final class PilotJev {
         "criteria": ["true": "They want to be shown it part by part, with time to see each part, from the start or from where it is.",
                      "false": "They want something done, opened, found or changed, a single thing shown, or only for what's already going on to keep going."]
     ]
+    /// "Keep going" after a tour was stopped carries the tour on; "Open up that first video" doesn't.
+    /// The tour's pace stuck to six later requests and held a message back 8 s before it was sent
+    /// (19 December 2026). On jev-1.16.0, six such words were 0.98 and up; seven new requests 0.09 and under.
+    static let carriesOn: [String: Any] = [
+        "type": "noul",
+        "instructions": "Does `user_said` only ask for what was already going on to carry on from where it is?",
+        "criteria": ["true": "It says to keep going, continue, carry on or go on to the next part, and asks for nothing new.",
+                     "false": "It asks for something new to be done, opened, found, shown or changed, even in the same app."]
+    ]
+
     /// "Actually, put it back the way it was", after switching to dark mode: the quick click chose Light,
     /// but it had been Auto (19 December 2026). Only Claude knows how things were. On jev-1.16.0, five
     /// such requests were 0.98 and up; "go back to the previous page" and nine others 0.06 and under.
@@ -459,6 +469,7 @@ final class PilotJev {
         questions["window"] = windowMove
         questions["talk"] = toSomeoneElse
         questions["walk"] = walkThrough
+        questions["carry_on"] = carriesOn
         questions["greets"] = greetsMe
         questions["until_stop"] = untilStopped
         questions["timed"] = timed
@@ -495,7 +506,7 @@ final class PilotJev {
     }
     private var prepared: (words: [String], at: Date, thought: Task<Thought?, Error>)?
     /// What the last request said about the job as a whole. nil when it couldn't be told.
-    private(set) var heard: (walk: Double, untilStop: Double, timed: Double, toEnd: Double)?
+    private(set) var heard: (walk: Double, untilStop: Double, timed: Double, toEnd: Double, carryOn: Double)?
     /// Where the click will be, as far as the first look tells. It's only used once it's certain that
     /// they're done talking.
     private var rough: CGPoint?, isDeciding = false
@@ -553,7 +564,7 @@ final class PilotJev {
         if early == nil { early = try await think(said, orMaybe: desk.alsoHeard, earlier: earlier) }
         guard let thought = early else { return .think }
         let window = thought.window, answers = thought.answers, apps = Array(desk.appNames.prefix(250)), site = Self.address(in: said)
-        heard = (answers["walk"]?.yes ?? 0, answers["until_stop"]?.yes ?? 0, answers["timed"]?.yes ?? 0, answers["to_an_end"]?.yes ?? 0)
+        heard = (answers["walk"]?.yes ?? 0, answers["until_stop"]?.yes ?? 0, answers["timed"]?.yes ?? 0, answers["to_an_end"]?.yes ?? 0, answers["carry_on"]?.yes ?? 0)
         desk.stepBegan(step, scene: PilotScene(appName: PilotWindows.frontApp?.localizedName ?? "", windowTitle: PilotWindows.frontWindowTitle(), elements: []), frame: thought.picture)
         desk.recordInput(system: PilotClaudeBrain.system, text: "Jev was asked about: \(said)", thinking: "Jev")
         let kind = answers["kind"] ?? .init(), seen = answers["seen"]?.yes ?? 0, app = answers["app"] ?? .init(), talk = answers["talk"]?.yes ?? 0

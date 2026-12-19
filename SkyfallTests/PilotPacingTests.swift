@@ -171,7 +171,7 @@ final class PilotPacingTests: XCTestCase {
     @MainActor
     func testJevIsAskedWhatKindOfJobItIs() {
         let questions = PilotJev.questions(apps: [])
-        for key in ["walk", "until_stop", "timed"] { XCTAssertNotNil(questions[key], key) }
+        for key in ["walk", "until_stop", "timed", "carry_on"] { XCTAssertNotNil(questions[key], key) }
         for question in [PilotJev.wayOn, PilotJev.offersToCarryOn, PilotJev.saysUnfinished, PilotJev.playing] {
             XCTAssertNotNil(question["instructions"])
         }
