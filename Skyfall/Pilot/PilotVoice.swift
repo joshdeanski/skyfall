@@ -385,7 +385,8 @@ enum PilotUtterance {
     static let stopPhrases = ["stop", "wait", "hold on", "hang on", "pause", "cancel", "no no", "nope", "never mind", "nevermind", "forget it", "can you wait", "just wait", "stop that"]
     /// Words that hardly ever end a sentence. "On", "in", "that" and "this" often do: "turn it on".
     static let unfinishedEndings: Set<String> = [
-        "to", "the", "a", "an", "and", "or", "of", "for", "with", "at", "from", "into", "my", "your", "called", "named", "but"
+        "to", "the", "a", "an", "and", "or", "of", "for", "with", "at", "from", "into", "my", "your", "called", "named", "but",
+        "about", "because", "if", "than"
     ]
 
     static let fillers: Set<String> = [

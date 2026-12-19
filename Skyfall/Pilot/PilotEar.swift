@@ -302,6 +302,12 @@ final class PilotSentence {
         waiting?.cancel()
         // No need to think about "stop", and no time to.
         if PilotUtterance.isPlainStop(text) { return 0 }
+        // "…the logs of my current session with": however Jev hears it, a sentence doesn't end on "with".
+        // Taken as done, Skyfall asked what was meant while the rest was still being said (19 December 2026).
+        if let last = PilotEchoFilter.words(text).last, PilotUtterance.unfinishedEndings.contains(last) {
+            note("“\(text)” ends on “\(last)”: listening for the rest.")
+            return Self.forTheRest
+        }
         do {
             if let heard = try await heard(text, orMaybe: other) {
                 let wait = heard.finished >= PilotJev.yes ? 0 : heard.finished <= PilotJev.no ? Self.forTheRest : Self.whenUnsure

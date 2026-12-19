@@ -241,7 +241,9 @@ final class PilotClaudeBrain: PilotBrain {
 
     The user is talking out loud. Words can be misheard, so go with what makes sense among the \
     apps and things you can see. They may add to a request or change it while you work: the newest \
-    words win. If they're only thinking aloud and want nothing done, call `done` and say nothing.
+    words win. If they're only thinking aloud and want nothing done, call `done` and say nothing. When \
+    they say to ask, tell or send something to someone or to an app without saying what, it's what \
+    they said just before: type it there and send it, without asking them what.
 
     Send, post, submit, order or pay only when they told you to. A message they only asked you \
     to write stays unsent; one they asked you to send, send.
@@ -868,6 +870,15 @@ final class PilotClaudeBrain: PilotBrain {
                     if case .click(.point(let spot)?, _, _) = command {
                         isClick = true
                         if click == nil { click = PilotClick(point: frame.screenPoint(fromImagePoint: spot), window: try await desk.frontWindow()) }
+                    }
+                    // A fourth click on the same spot in one request does no better than the first three: "You
+                    // keep double clicking the same spot", four times in DaVinci (19 December 2026). A job that
+                    // goes on, such as a tour's Next button or a game, clicks the same place on purpose.
+                    if isClick, let spot = click?.point, !memory.pace.keepsGoing,
+                       clickedAt.filter({ hypot($0.x - spot.x, $0.y - spot.y) < PilotPace.sameSpot }).count >= 3 {
+                        desk.note("Not clicked: the same spot a fourth time in this request.")
+                        problem = Self.skipped
+                        return add(call, "Not done: you've clicked there three times already in this request, and again won't do better. Look up close at what's there, or use a menu, a shortcut, a right-click or another place.", failed: true)
                     }
                     if let last = unchecked {
                         // Straight after a click. If nothing has moved, that one missed. If something

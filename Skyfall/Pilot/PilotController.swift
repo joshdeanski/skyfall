@@ -1365,6 +1365,9 @@ final class PilotController {
             if !isRunning, phase != .confirming { return returnPointerNow() }
             // Whatever it's doing, the safety countdown included: your hand on the mouse means stop.
             guard isRunning || phase == .confirming else { return }
+            // Before it has done anything, it only thinks or talks, and the mouse is still theirs: moving
+            // it stopped "can you hear me?" before the answer came (19 December 2026).
+            guard !runActions.isEmpty || phase == .acting || phase == .confirming else { return }
             sessionLog?.write("User moved the mouse: stopping.")
             stop(reason: "You took over", cause: "you moving the mouse")
         case .escape:
@@ -1543,7 +1546,13 @@ final class PilotController {
 
     /// Routes something the user said or typed. While Pilot works, a plain "stop" ends the job at
     /// once; anything else is sorted first, see `steer`.
-    func handleSpeech(_ text: String, source: String, alsoHeard: String? = nil, aboutMessageKnown: Bool = false) {
+    func handleSpeech(_ said: String, source: String, alsoHeard: String? = nil, aboutMessageKnown: Bool = false) {
+        var text = said
+        if source.hasPrefix("voice"), !aboutMessageKnown,
+           let fixed = PilotSoundAlike.fixed(text, apps: NSWorkspace.shared.runningApplications.filter { $0.activationPolicy == .regular }.compactMap(\.localizedName)) {
+            sessionLog?.write("Heard “\(fixed.heard)” as the app “\(fixed.app)”, which is open.")
+            text = fixed.text
+        }
         // Skyfall's own message, read out by someone (or something) in the room, isn't the user's answer.
         if source.hasPrefix("voice"), Self.readsOut(text, of: shownMessages.filter { Date().timeIntervalSince($0.at) < 90 }.map(\.text)) {
             sessionLog?.write("Heard Skyfall's own message read out, so it was left alone: “\(text)”.")
@@ -2574,7 +2583,7 @@ extension PilotController: PilotDesk {
         } else if let why = replacesUserWords(command) {
             recorder?.note("Held back: \(why)")
             result = PilotCommandResult(command: command, succeeded: false, detail: why, milliseconds: 0)
-        } else if !maySend, await wouldSend(command, in: frame) {
+        } else if settings.safetyPauses, !maySend, await wouldSend(command, in: frame) {
             recorder?.note("Held back, since nobody asked for anything to be sent: \(command.summary)")
             result = PilotCommandResult(command: command, succeeded: false, detail: "Not done: that would or could send, post or order something, and the user hasn't asked for that. If it's for something else, click that instead. Otherwise leave it ready for them and finish.", milliseconds: 0)
         } else if case .open(let target) = command {

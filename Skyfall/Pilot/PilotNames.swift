@@ -108,3 +108,49 @@ enum PilotNames {
 
     static func forgetForTest() { lastTitles = [] }
 }
+
+/// An open app's name heard as a word that sounds like it, right after "go to", "open" or "switch to":
+/// "go to court" and "go to Cord" for Claude, many times on 19 December 2026. Both speech engines heard
+/// the same wrong word, so nothing else caught it.
+enum PilotSoundAlike {
+    static let leads = #"(?i)\b(?:go(?:ing)?(?: back)? to|get back to|open(?: up)?|switch(?: back)? to|back to|bring up)\s+(?:the\s+)?([a-z]{4,})\b(?!\.\w)"#
+
+    /// The words with the app's name in place of the one that sounds like it, if exactly one open app does.
+    static func fixed(_ said: String, apps: [String]) -> (text: String, heard: String, app: String)? {
+        guard let regex = try? NSRegularExpression(pattern: leads),
+              let match = regex.firstMatch(in: said, range: NSRange(said.startIndex..., in: said)),
+              let range = Range(match.range(at: 1), in: said) else { return nil }
+        let word = String(said[range])
+        let names = apps.filter { !$0.isEmpty }
+        // A word that is an app's name, or a word of one, is what was meant.
+        guard !names.contains(where: { $0.lowercased().split(separator: " ").contains(Substring(word.lowercased())) }) else { return nil }
+        let heard = key(word)
+        let alike = names.filter { name in
+            let whole = name.filter(\.isLetter)
+            return name.split(separator: " ").count == 1 && whole.count >= 4 && abs(whole.count - word.count) <= 2 && key(whole) == heard
+        }
+        guard alike.count == 1, let app = alike.first else { return nil }
+        return (said.replacingCharacters(in: range, with: app), word, app)
+    }
+
+    /// How a word sounds, roughly: its consonants in groups that are easily heard as each other.
+    static func key(_ word: String) -> String {
+        var out = ""
+        for (index, letter) in word.lowercased().filter(\.isLetter).enumerated() {
+            let sound: Character? = switch letter {
+            case "c", "k", "q", "g": "K"
+            case "l", "r": "L"
+            case "d", "t": "T"
+            case "b", "p": "P"
+            case "s", "z", "x": "S"
+            case "f", "v": "F"
+            case "m", "n": "N"
+            case "j": "J"
+            case "a", "e", "i", "o", "u": index == 0 ? "A" : nil
+            default: nil
+            }
+            if let sound, out.last != sound { out.append(sound) }
+        }
+        return out
+    }
+}

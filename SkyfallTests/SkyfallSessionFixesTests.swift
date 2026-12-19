@@ -185,3 +185,23 @@ final class SkyfallSessionFixesTests: XCTestCase {
                        ["Paper: Zoom to Fit: needs a click in the timeline"], "a colon after something that isn't an app")
     }
 }
+
+final class SkyfallFrustrationFixesTests: XCTestCase {
+    func testAnOpenAppsNameHeardAsAWordLikeIt() {
+        let apps = ["Claude", "DaVinci Resolve", "Phi", "Finder", "Notes", "Chess"]
+        XCTAssertEqual(PilotSoundAlike.fixed("Stop what you're doing and go to court.", apps: apps)?.text, "Stop what you're doing and go to Claude.")
+        XCTAssertEqual(PilotSoundAlike.fixed("Go to Cord.", apps: apps)?.app, "Claude")
+        XCTAssertEqual(PilotSoundAlike.fixed("Go back to court", apps: apps)?.app, "Claude")
+        XCTAssertNil(PilotSoundAlike.fixed("Go to Claude.", apps: apps), "already right")
+        XCTAssertNil(PilotSoundAlike.fixed("Go to chess.com", apps: apps), "a site")
+        XCTAssertNil(PilotSoundAlike.fixed("Open notes", apps: apps))
+        XCTAssertNil(PilotSoundAlike.fixed("Go to court", apps: ["Finder", "Notes"]), "no open app sounds like it")
+        XCTAssertNil(PilotSoundAlike.fixed("Go to the models page", apps: apps))
+        XCTAssertNil(PilotSoundAlike.fixed("Go to Gmail", apps: apps + ["Mail"]))
+    }
+
+    func testASentenceEndingOnWithIsNotOver() {
+        XCTAssertTrue(PilotUtterance.unfinishedEndings.contains("with"))
+        XCTAssertTrue(PilotUtterance.unfinishedEndings.contains("about"))
+    }
+}
