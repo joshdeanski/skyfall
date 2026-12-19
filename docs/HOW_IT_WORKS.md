@@ -119,6 +119,12 @@ Skyfall waits in the menu bar all day, so it holds little while it does (about 2
 - System shortcuts need real modifier key-down events, not just a flag on the key, and a leftover ⌘ turns clicks
   into ⌘-clicks.
 - A slow film looks still to a pixel comparison: ask a model whether something is still playing.
+- **Thinking is most of a step's wait.** On Sonnet 5.5, a reply's first action came at about 1 s with
+  thinking off against 2.3 s with low adaptive thinking. Steps run without it; a job starts thinking once
+  two steps fail or it has a goal to reach, and keeps it (switching back would throw away the cache).
+  Replay real requests with `-pilotReplay <spec.json>` (see `PilotReplay.swift`) to measure a change.
+- Claude almost never puts `done` in the same reply as its last action, however it's asked: of 439 replies
+  that acted, 28 did. Each job's confirming step is an extra reply, so that reply has to be quick.
 
 ## The screen test
 

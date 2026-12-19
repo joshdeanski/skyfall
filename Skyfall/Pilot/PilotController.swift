@@ -204,6 +204,15 @@ final class PilotController {
             guard let index = arguments.firstIndex(of: flag), index + 1 < arguments.count else { return nil }
             return arguments[index + 1]
         }
+        if let spec = value(after: "-pilotReplay") {
+            Task { @MainActor in
+                try? await Task.sleep(for: .milliseconds(500))
+                guard case .success(let brain) = self.makeBrain(), let claude = brain as? PilotClaudeBrain else { return NSApp.terminate(nil) }
+                await PilotReplay.run(spec: spec, times: value(after: "-pilotReplayTimes").flatMap(Int.init) ?? 1,
+                                      thinkingOff: value(after: "-pilotReplayThinking") == "off", configuration: claude.replayConfiguration)
+            }
+            return
+        }
         guard arguments.contains("-pilotOpen") || value(after: "-pilotTask") != nil
                 || value(after: "-pilotTest") != nil else { return }
         Task { @MainActor in
@@ -1976,6 +1985,25 @@ extension PilotController: PilotRunContext {
         }
         let clock = ContinuousClock()
         let start = clock.now
+        // A wait of a second or less right after an action is for that action to show, not for
+        // something later: it ends once that has shown and settled, or hasn't begun within 0.6 s.
+        // Waiting for a next change instead cost a full second where none came, in 77 of 439 replies
+        // that acted (19 December 2026). Longer waits are for what comes later, such as a move.
+        if budget <= 1000, let last = lastInputAt, Date().timeIntervalSince(last) < 1.5 {
+            let left = max(0, 600 - Int(Date().timeIntervalSince(last) * 1000))
+            if await capture.waitForChange(since: last, timeout: .milliseconds(left)) {
+                // A button lighting up is how a dialog begins: a moment more for what it opens.
+                let more = clock.now + .milliseconds(400)
+                while clock.now < more, !capture.hasChangedMuch(since: last, share: Self.muchOfTheScreen) {
+                    try? await Task.sleep(for: .milliseconds(40))
+                }
+                await capture.waitUntilSettled(quiet: .milliseconds(150), timeout: .milliseconds(budget))
+                lastWaitEnd = "ended once the last action had shown (\(capture.lastChangeDescription))"
+            } else {
+                lastWaitEnd = "nothing changed after the last action"
+            }
+            return
+        }
         var limit = budget
         if capture.secondsSinceLastChange < 0.25 {
             await capture.waitUntilSettled(quiet: .milliseconds(150), timeout: .milliseconds(min(budget, 2500)))

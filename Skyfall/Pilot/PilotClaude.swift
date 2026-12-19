@@ -55,7 +55,12 @@ final class PilotJobMemory {
 
     fileprivate func assumesItGoesOn(in app: String) -> Bool { app == self.app && Date().timeIntervalSince(lastUsed) < Self.assumed }
 
-    func startOver() { messages = []; asked = []; situation = PilotSituation(); pace = PilotPace(); paceBefore = nil }
+    /// The job thinks before it acts: it has struggled, or has a goal to work towards. Never turned off
+    /// in a job, since changing it throws away the cache.
+    fileprivate(set) var thinks = false
+    fileprivate var failedSteps = 0
+
+    func startOver() { messages = []; asked = []; situation = PilotSituation(); pace = PilotPace(); paceBefore = nil; thinks = false; failedSteps = 0 }
 }
 
 /// The Mac as the Claude engine needs it: a clean picture of the screen, and one way to act on it.
@@ -129,14 +134,19 @@ final class PilotClaudeBrain: PilotBrain {
         var headers: [HeaderField]
     }
 
-    /// A little thinking, when Claude wants to. Told not to think at all, it writes down what it's
-    /// going to do first, and starts almost a second later (1.06 s against 1.85 s, 17 December 2026).
+    /// A little thinking, for a job that has struggled or has a goal to reach (`PilotJobMemory.thinks`).
     static let thinking = AnthropicThinking.adaptive(effort: "low")
+    /// No thinking, for every other step. On Sonnet 5.5 the first action of a reply came at 0.97 s
+    /// against 2.28 s with a little thinking, on ten of the user's own requests replayed twice each
+    /// (19 December 2026): thinking was over half of every step's wait.
+    static let quick = AnthropicThinking.off
 
     /// One client for every request, so the connection stays open between them.
     static let sharedClient = APIClient()
 
     private let configuration: Configuration
+    /// For `PilotReplay`.
+    var replayConfiguration: Configuration { configuration }
     private let desk: PilotDesk
     private let client: APIClient
     /// The quick helper that finds things on screen, when there's a key for it.
@@ -175,9 +185,16 @@ final class PilotClaudeBrain: PilotBrain {
     You are Pilot. You work the user's Mac for them with the mouse and keyboard while they watch \
     and talk to you.
 
-    Be quick. In each reply, send the whole chain of actions you can predict, not just the next \
-    one. They run as you write them, then you see the new screen. \
-    After something that has to load, add `wait`. Take the \
+    Be quick: they wait for every reply you send, so use as few as you can. In each reply, send the \
+    whole chain of actions you can predict, not just the next one. They run as you write them, and \
+    each waits for the screen to settle after the one before, so put no `wait` between clicks, \
+    keys and typing: use it only for what comes later by itself, such as a page still loading or \
+    someone else's move. When the chain should finish what they asked, end that same reply with \
+    `done` and its `shows`, never with `wait`, `look` or a screenshot to see whether it worked: \
+    `shows` is checked against the screen, and if it isn't so you see the screen and go on, so \
+    finishing in the same reply costs nothing. For “pause it and open the mail”: press k, \
+    `open` the mail site, `done` with `shows` “the inbox, the video paused behind it”, all in one \
+    reply. Take the \
     fastest sure route: `open` for apps and sites, `menu` or a shortcut for anything in the menus \
     you're given, `place_window` for windows, then clicking. Go to what's already open instead of \
     opening it again, and close what you opened only along the way. For something on a web page, use the \
@@ -324,7 +341,7 @@ final class PilotClaudeBrain: PilotBrain {
             ),
             helped ? ToolDefinition(
                 name: "done",
-                description: finish + " In the same reply as actions, always fill in `shows`: the screen is then checked for you in a moment, so never end a reply with `look` just to see whether it worked. If the screen doesn't show it, you aren't finished yet and see the screen.",
+                description: finish + " Call it in the same reply as the last action it takes, right after that action, without waiting to see the result: fill in `shows`, and the screen is checked for you in a moment. If it doesn't show that, you aren't finished and you see the screen.",
                 parametersJSON: #"{"type": "object", "properties": {"shows": {"type": "string", "description": "What can be seen on screen once everything the user asked for is so, in enough detail to tell it from before: “a red circle left of the tree”, not “it worked”."}, "message": {"type": "string"}, "learned": {"type": "string", "description": \#(Self.learnedDescription)}}}"#
             ) : ToolDefinition(name: "done", description: finish, parametersJSON: #"{"type": "object", "properties": {"message": {"type": "string"}, "learned": {"type": "string", "description": \#(Self.learnedDescription)}}}"#)
         ]
@@ -344,8 +361,8 @@ final class PilotClaudeBrain: PilotBrain {
 
     /// Old screenshots are dropped in batches: each one is uploaded again with every request, and
     /// dropping one at a time would throw away Anthropic's cache on every step.
-    static let mostScreens = 10
-    static let screensKept = 3
+    static let mostScreens = 6
+    static let screensKept = 2
 
     static func dropOldScreens(_ messages: inout [APIMessage]) {
         let withImages = messages.indices.filter { !messages[$0].images.isEmpty }
@@ -360,7 +377,7 @@ final class PilotClaudeBrain: PilotBrain {
     static let patienceAtTheEnd: Duration = .seconds(3)
 
     /// A long job's oldest steps make room for new ones, down to about half. What was asked stays.
-    static let mostCharacters = 90_000
+    static let mostCharacters = 50_000
 
     static func shorten(_ messages: inout [APIMessage]) {
         func size(_ message: APIMessage) -> Int { message.text.count + message.toolCalls.reduce(0) { $0 + $1.arguments.count + 40 } }
@@ -430,7 +447,14 @@ final class PilotClaudeBrain: PilotBrain {
         // Which app each step was in, so a note goes to the app it's about.
         let app = desk.frontAppName()
         memory.trail.append((app.isEmpty ? "" : "[\(app)] ") + Self.trailLine(call, text, failed: failed))
-        if failed { memory.troubleSinceNote += 1 }
+        if failed {
+            memory.troubleSinceNote += 1
+            memory.failedSteps += 1
+            if memory.failedSteps >= 2, !memory.thinks {
+                memory.thinks = true
+                desk.note("Two steps didn't work, so Claude thinks before acting from here on.")
+            }
+        }
         if memory.trail.count > PilotJobMemory.longestTrail {
             let over = memory.trail.count - PilotJobMemory.longestTrail
             memory.trail.removeFirst(over)
@@ -599,7 +623,7 @@ final class PilotClaudeBrain: PilotBrain {
             desk.setThinking(true)
             desk.stepBegan(turn, scene: PilotScene(appName: PilotWindows.frontApp?.localizedName ?? "", windowTitle: PilotWindows.frontWindowTitle(), elements: []), frame: frame)
             let sinceReply = memory.messages.lastIndex { $0.role == .assistant }.map { $0 + 1 } ?? 0
-            desk.recordInput(system: Self.system, text: memory.messages[sinceReply...].map(\.text).filter { !$0.isEmpty }.joined(separator: "\n"), thinking: "low")
+            desk.recordInput(system: Self.system, text: memory.messages[sinceReply...].map(\.text).filter { !$0.isEmpty }.joined(separator: "\n"), thinking: memory.thinks ? "low" : "off")
 
             let modelStart = clock.now
             var acting: Duration = .zero
@@ -1118,7 +1142,8 @@ final class PilotClaudeBrain: PilotBrain {
         }
         if memory.pace.untilStopped, !before.untilStopped { desk.note("This goes on until they say stop.") }
         if let goal = memory.pace.goal, before.goal == nil {
-            desk.note("This goes on until it's reached: \(goal)")
+            if !memory.thinks { memory.thinks = true }
+            desk.note("This goes on until it's reached, so Claude thinks before acting: \(goal)")
             tellOfGoal = true
         }
     }
@@ -1319,7 +1344,7 @@ final class PilotClaudeBrain: PilotBrain {
         request.anthropicTools = [Self.computerToolset(helped: jev != nil)]
         request.cacheSystemPrompt = true
         // The same for every step: changing it would throw away the cache.
-        request.anthropicThinking = Self.thinking
+        request.anthropicThinking = memory.thinks ? Self.thinking : Self.quick
         return request
     }
 
