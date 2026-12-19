@@ -28,9 +28,10 @@ final class PilotOverlayModel {
         /// What it's about, for the list Claude gets.
         var about = ""
         var kind: PilotAnnotation.Kind?
-        /// A callout's arrow, from its card to what it's about.
-        var pointerFrom: CGPoint?
-        var pointerTo: CGPoint?
+        /// A callout's line, from its card round to what it's about.
+        var leader: PilotLeader?
+        /// What a callout points at, so other cards keep off it.
+        var thing: CGRect?
     }
 
     struct Bubble: Equatable {
@@ -149,7 +150,7 @@ struct PilotOverlayView: View {
                     let appear = reduceMotion ? 1 : min(1, now.timeIntervalSince(drawing.start) / 0.22)
                     switch drawing.shape {
                     case .card(let frame):
-                        PilotMarkCard(text: drawing.label ?? "", ink: drawing.ink, big: drawing.kind == .label || drawing.kind == .callout, appear: appear)
+                        PilotMarkCard(text: drawing.label ?? "", big: drawing.kind == .label || drawing.kind == .callout, appear: appear)
                             .frame(width: frame.width, height: frame.height)
                             .position(local(CGPoint(x: frame.midX, y: frame.midY)))
                     case .list(let frame, let items, let ticked):
@@ -333,23 +334,34 @@ struct PilotOverlayView: View {
             case .label, .card, .list:
                 break
             }
-            if let from = drawing.pointerFrom, let to = drawing.pointerTo {
-                let a = local(from), b = local(to)
-                var shaft = Path()
-                shaft.move(to: a)
-                shaft.addLine(to: b)
-                stroke(shaft.trimmedPath(from: 0, to: eased))
+            if let leader = drawing.leader {
+                // Drawn on from the card, round to the thing, then its head along the curve's last bend.
+                let line = Self.path(of: leader.offsetBy(dx: -model.displayBounds.minX, dy: -model.displayBounds.minY))
+                let thin = StrokeStyle(lineWidth: hovered ? 3 : 2.2, lineCap: .round, lineJoin: .round)
+                func draw(_ path: Path) {
+                    context.stroke(path, with: .color(.black.opacity(0.35)), style: StrokeStyle(lineWidth: thin.lineWidth + 2.2, lineCap: .round, lineJoin: .round))
+                    context.stroke(path, with: .color(ink), style: thin)
+                }
+                draw(line.trimmedPath(from: 0, to: eased))
                 if progress >= 0.95 {
-                    let angle = atan2(b.y - a.y, b.x - a.x)
+                    let b = local(leader.tip), way = leader.endDirection
+                    let angle = atan2(way.dy, way.dx), length: CGFloat = 11
                     var head = Path()
-                    let length: CGFloat = 12
-                    head.move(to: CGPoint(x: b.x - length * cos(angle - 0.45), y: b.y - length * sin(angle - 0.45)))
+                    head.move(to: CGPoint(x: b.x - length * cos(angle - 0.42), y: b.y - length * sin(angle - 0.42)))
                     head.addLine(to: b)
-                    head.addLine(to: CGPoint(x: b.x - length * cos(angle + 0.45), y: b.y - length * sin(angle + 0.45)))
-                    stroke(head)
+                    head.addLine(to: CGPoint(x: b.x - length * cos(angle + 0.42), y: b.y - length * sin(angle + 0.42)))
+                    draw(head)
                 }
             }
         }
+    }
+
+    /// A callout's line as a path.
+    static func path(of leader: PilotLeader) -> Path {
+        var path = Path()
+        path.move(to: leader.start)
+        for piece in leader.pieces { path.addCurve(to: piece.end, control1: piece.control1, control2: piece.control2) }
+        return path
     }
 
     /// A hand-drawn loop filling `rect`: a little uneven, and overshooting where it began.
@@ -383,26 +395,22 @@ struct PilotAnnotationLabel: View {
     }
 }
 
-/// A label or a note drawn on the screen: white words on a dark card, with a stripe of its colour.
+/// A label, note or callout drawn on the screen: white words on a dark card.
 struct PilotMarkCard: View {
     var text: String
-    var ink: PilotInk
     var big: Bool
     var appear: Double
 
     var body: some View {
-        let rgb = ink.rgb
+        // The regular weight, as `PilotMarkLayout.cardSize` measures it.
         Text(text)
-            .font(.system(size: big ? PilotMarkLayout.labelFont : PilotMarkLayout.noteFont, weight: big ? .semibold : .regular))
+            .font(.system(size: big ? PilotMarkLayout.labelFont : PilotMarkLayout.noteFont, weight: .regular))
             .foregroundStyle(.white)
             .fixedSize(horizontal: false, vertical: true)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
             .padding(.horizontal, PilotMarkLayout.cardPadding.width)
             .padding(.vertical, PilotMarkLayout.cardPadding.height)
-            .background(RoundedRectangle(cornerRadius: 9, style: .continuous).fill(Color.black.opacity(0.82)))
-            .overlay(alignment: .leading) {
-                RoundedRectangle(cornerRadius: 2).fill(Color(red: rgb.red, green: rgb.green, blue: rgb.blue)).frame(width: 3).padding(.vertical, 6).padding(.leading, 3)
-            }
+            .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Color.black.opacity(0.82)))
             .shadow(color: .black.opacity(0.3), radius: 8, y: 3)
             .scaleEffect(0.92 + 0.08 * appear)
             .opacity(appear)

@@ -51,13 +51,15 @@ struct PilotDrawn: Equatable, Sendable {
     var kind: PilotAnnotation.Kind
     var about: String
     var text: String?
+    /// Asked for, but still being found or laid out, so it isn't on the screen yet.
+    var placing = false
 }
 
 /// Where drawings go on the display, and how their list reads for Claude.
 enum PilotMarkLayout {
     static let labelFont: CGFloat = 14
     static let noteFont: CGFloat = 13
-    static let cardPadding = CGSize(width: 11, height: 7)
+    static let cardPadding = CGSize(width: 14, height: 10)
     static let gap: CGFloat = 12
 
     /// A ring a little larger than the thing, so it goes round it rather than through it.
@@ -70,7 +72,8 @@ enum PilotMarkLayout {
     /// A box with a little room around the thing.
     static func box(around thing: CGRect) -> CGRect { thing.insetBy(dx: -6, dy: -5) }
 
-    /// The size of a card holding `text`: as narrow as the text allows, up to `maxWidth`.
+    /// The size of a card holding `text`: as narrow as the text allows, up to `maxWidth`. Labels, notes and
+    /// callouts are drawn in the regular weight; `bold` is for a list's title.
     static func cardSize(_ text: String, fontSize: CGFloat, maxWidth: CGFloat, bold: Bool = false) -> CGSize {
         let font = NSFont.systemFont(ofSize: fontSize, weight: bold ? .semibold : .regular)
         let inner = max(40, maxWidth - cardPadding.width * 2)
@@ -127,29 +130,10 @@ enum PilotMarkLayout {
 
     enum Side { case right, left, below, above }
 
-    /// A callout's label: outside `window`, on the side nearer `thing` when there's room on the screen,
-    /// level with it or as near as the labels already there allow, with an arrow from the label to it.
-    /// nil when neither side of the window has room.
-    static func callout(_ size: CGSize, for thing: CGRect, window: CGRect, on display: CGRect, avoiding taken: [CGRect]) -> (card: CGRect, from: CGPoint, to: CGPoint)? {
-        let room = display.insetBy(dx: gap, dy: gap)
-        let left = window.minX - room.minX - gap, right = room.maxX - window.maxX - gap
-        let sides = (thing.midX < window.midX ? [true, false] : [false, true]).filter { ($0 ? left : right) >= size.width }
-        for onLeft in sides {
-            let x = onLeft ? window.minX - gap - size.width : window.maxX + gap
-            let level = thing.midY - size.height / 2
-            // Level with the thing, else the nearest free place above or below it.
-            let tries = (0..<60).flatMap { step -> [CGFloat] in
-                let offset = CGFloat(step) * (size.height / 2 + 2)
-                return step == 0 ? [level] : [level + offset, level - offset]
-            }
-            for y in tries {
-                let card = CGRect(x: x, y: y, width: size.width, height: size.height)
-                guard room.contains(card), !taken.contains(where: { $0.insetBy(dx: -3, dy: -3).intersects(card) }) else { continue }
-                let from = CGPoint(x: onLeft ? card.maxX + 2 : card.minX - 2, y: card.midY)
-                return (card, from, tip(from: from, to: thing))
-            }
-        }
-        return nil
+    /// One callout on its own: laid out as a group of one (see `PilotCalloutLayout`).
+    static func callout(_ text: String, for thing: CGRect, window: CGRect, on display: CGRect, avoiding taken: [CGRect]) -> (card: CGRect, leader: PilotLeader) {
+        let placed = PilotCalloutLayout.arrange([.init(text: text, thing: thing)], in: .init(window: window, room: display, taken: taken))[0]
+        return (placed.card, placed.leader)
     }
 
     /// Where an arrow ends: just short of the thing's edge, on the way from `from`.
@@ -185,6 +169,7 @@ enum PilotMarkLayout {
             case .callout: return "#\(d.number) callout\(words)" + (d.about.isEmpty ? "" : " pointing at \(d.about)")
             }
         }
-        return "Drawn on the screen by you, until taken away with `erase`: " + drawn.map(one).joined(separator: "; ") + ". You don't see them in screenshots."
+        func listed(_ d: PilotDrawn) -> String { one(d) + (d.placing ? " (being put on the screen now)" : "") }
+        return "Drawn on the screen by you, until taken away with `erase`: " + drawn.map(listed).joined(separator: "; ") + ". You don't see them in screenshots."
     }
 }

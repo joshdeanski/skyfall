@@ -1057,9 +1057,13 @@ final class PilotController {
     @ObservationIgnored private var linesRead: Set<String> = []
     /// Until when the user is reading what Pilot let them read. The next click or key waits for it.
     @ObservationIgnored private var readingUntil: Date?
-    /// Drawings still being aimed, by Jev looking for what they're about.
-    @ObservationIgnored private var pendingDrawings: [UUID: (number: Int, task: Task<String?, Never>)] = [:]
+    /// Drawings still being aimed, by Jev looking for what they're about, and how they'll be listed.
+    @ObservationIgnored private var pendingDrawings: [UUID: (number: Int, drawn: PilotDrawn, task: Task<String?, Never>)] = [:]
     @ObservationIgnored private var drawingFailures: [String] = []
+    /// The callouts of the reply going on now: laid out together once it goes on to something else.
+    @ObservationIgnored private var openCallouts: PilotCalloutBatch?
+    /// Groups of callouts not laid out yet, oldest first.
+    @ObservationIgnored private var calloutBatches: [PilotCalloutBatch] = []
     /// Skyfall's messages of the last minute and a half, so hearing one read out isn't taken as an answer.
     @ObservationIgnored private var shownMessages: [(text: String, at: Date)] = []
 
@@ -2335,6 +2339,8 @@ extension PilotController: PilotDesk {
     }
 
     func news(since known: PilotSituation) async -> (text: String?, situation: PilotSituation) {
+        // The reply has ended: its callouts are all asked for.
+        closeCallouts()
         var known = known
         let app = PilotWindows.frontApp, name = app?.localizedName ?? ""
         var menus = ""
@@ -2344,7 +2350,7 @@ extension PilotController: PilotDesk {
             recorder?.note("Read the menus of \(name) in \(Int(Date().timeIntervalSince(began) * 1000)) ms (\(menus.count) characters).")
         }
         let windows = PilotArranger.listing(PilotWindows.list(), pixels: { self.pixels(of: $0) })
-        let drawn = overlay.drawings.contains { $0.number > 0 } || !known.drawn.isEmpty ? PilotMarkLayout.listing(drawnList) : nil
+        let drawn = overlay.drawings.contains { $0.number > 0 } || !pendingDrawings.isEmpty || !known.drawn.isEmpty ? PilotMarkLayout.listing(drawnList) : nil
         let text = known.news(windows: windows, app: name, menus: menus, drawn: drawn)
         return (text, known)
     }
@@ -2465,6 +2471,8 @@ extension PilotController: PilotDesk {
 
     func perform(_ command: PilotCommand, modifiers: CGEventFlags, frame: PilotEncodedFrame, checked: Bool) async -> PilotCommandResult {
         let began = Date()
+        // Anything but another drawing: the callouts asked for so far are all there are of this reply.
+        if case .mark = command {} else { closeCallouts() }
         lastWaitEnd = nil
         if let aiming { aiming.cancel(); await aiming.value; self.aiming = nil }
         ignoreWhatIsNotTheWork()
@@ -3065,13 +3073,18 @@ extension PilotController: PilotPresenting {
     }
 
     func clearDrawings() {
+        for batch in calloutBatches { batch.drop([]) }
         overlay.drawings.removeAll()
         stopDrawingHover()
     }
 
     /// What's drawn by number, for Claude.
     var drawnList: [PilotDrawn] {
-        overlay.drawings.filter { $0.number > 0 }.map { PilotDrawn(number: $0.number, kind: $0.kind ?? .ring, about: $0.about, text: $0.label) }
+        let shown = overlay.drawings.filter { $0.number > 0 }
+        let numbers = Set(shown.map(\.number))
+        // Those still being found or laid out are listed too, so they aren't asked for again (19 December 2026).
+        let coming = pendingDrawings.values.map(\.drawn).filter { !numbers.contains($0.number) }.sorted { $0.number < $1.number }
+        return shown.map { PilotDrawn(number: $0.number, kind: $0.kind ?? .ring, about: $0.about, text: $0.label) } + coming
     }
 
     /// Draws over the screen to show something. What it's about is found by name when it's named, which
@@ -3084,6 +3097,7 @@ extension PilotController: PilotPresenting {
         if !overlay.drawings.contains(where: { $0.number > 0 }), pendingDrawings.isEmpty { nextDrawingNumber = 1 }
         let number = replacing ?? nextDrawingNumber
         if replacing == nil { nextDrawingNumber += 1 }
+        if mark.kind == .callout { return drawCallout(mark, frame: frame, number: number, replacing: replacing, started: started, command: command) }
         // Something named is looked for while the rest of the reply goes on, so a dozen labels are found
         // at once instead of one after another (12 took 10.4 s, 18 December 2026).
         if let what = mark.what, let jev {
@@ -3102,7 +3116,8 @@ extension PilotController: PilotPresenting {
                 if let why { self.drawingFailures.append(why) }
                 return why
             }
-            pendingDrawings[id] = (number, task)
+            let words = [.label, .note, .list].contains(mark.kind) ? mark.text : nil
+            pendingDrawings[id] = (number, PilotDrawn(number: number, kind: mark.kind, about: "“\(what)”", text: words, placing: true), task)
             return result(true, "Drawing as #\(number), as soon as “\(what)” is found.")
         }
         let thing = mark.area.map { points(of: $0, in: frame) }
@@ -3121,6 +3136,7 @@ extension PilotController: PilotPresenting {
 
     /// Waits for drawings still being aimed, and says which couldn't be drawn.
     func drawingsSettled() async -> [String] {
+        closeCallouts()
         for pending in pendingDrawings.values { _ = await pending.task.value }
         defer { drawingFailures = [] }
         return drawingFailures
@@ -3132,7 +3148,7 @@ extension PilotController: PilotPresenting {
         var about = about
         let taken = overlay.drawings.filter { $0.number != number }.map { PilotLayout.hitRect(for: $0.shape, label: $0.label) }
         var shape: PilotScreenShape
-        var pointer: (from: CGPoint, to: CGPoint)?
+        var leader: PilotLeader?
         switch mark.kind {
         case .ring, .box:
             guard let thing else { return "Say what it goes around." }
@@ -3150,7 +3166,7 @@ extension PilotController: PilotPresenting {
         case .label, .note:
             guard let text = mark.text, let thing else { return "Say what it's about, or where it goes." }
             let isLabel = mark.kind == .label
-            let size = PilotMarkLayout.cardSize(text, fontSize: isLabel ? PilotMarkLayout.labelFont : PilotMarkLayout.noteFont, maxWidth: isLabel ? 260 : 340, bold: isLabel)
+            let size = PilotMarkLayout.cardSize(text, fontSize: isLabel ? PilotMarkLayout.labelFont : PilotMarkLayout.noteFont, maxWidth: isLabel ? 260 : 340)
             // A note given only a place goes there; anything about a thing goes beside it.
             if mark.what == nil, !isLabel, thing.width >= size.width * 0.6 {
                 shape = .card(PilotMarkLayout.place(size, beside: CGRect(x: thing.minX, y: thing.minY, width: 1, height: size.height), on: display, avoiding: [], sides: [.right]).offsetBy(dx: -PilotMarkLayout.gap, dy: 0))
@@ -3158,19 +3174,12 @@ extension PilotController: PilotPresenting {
                 shape = .card(PilotMarkLayout.place(size, beside: thing, on: display, avoiding: taken, sides: isLabel ? [.above, .below, .right, .left] : [.right, .left, .below, .above]))
             }
         case .callout:
+            // Callouts are laid out in groups (`layOutCallouts`); this is one on its own.
             guard let text = mark.text, let thing else { return "Say what it's about." }
-            let size = PilotMarkLayout.cardSize(text, fontSize: PilotMarkLayout.labelFont, maxWidth: 240, bold: true)
             let window = PilotWindows.list().first { !$0.putAside && $0.bounds.contains(CGPoint(x: thing.midX, y: thing.midY)) }?.bounds ?? thing
-            if let placed = PilotMarkLayout.callout(size, for: thing, window: window, on: display, avoiding: taken) {
-                shape = .card(placed.card)
-                pointer = (placed.from, placed.to)
-            } else {
-                // No room beside the window: next to the thing, with a short arrow.
-                let card = PilotMarkLayout.place(size, beside: thing, on: display, avoiding: taken, sides: [.right, .left, .below, .above])
-                shape = .card(card)
-                let from = CGPoint(x: card.midX < thing.midX ? card.maxX : card.minX, y: card.midY)
-                pointer = (from, PilotMarkLayout.tip(from: from, to: thing))
-            }
+            let placed = PilotMarkLayout.callout(text, for: thing, window: window, on: usableArea.intersection(display), avoiding: taken)
+            shape = .card(placed.card)
+            leader = placed.leader
         case .list:
             let size = PilotMarkLayout.listSize(title: mark.text, items: mark.items)
             let place: CGRect
@@ -3186,14 +3195,139 @@ extension PilotController: PilotPresenting {
         }
         let kept = [.label, .note, .list, .callout].contains(mark.kind) ? mark.text : nil
         var drawing = PilotOverlayModel.Drawing(shape: shape, label: kept, start: Date(), number: number, ink: mark.ink, about: about, kind: mark.kind)
-        drawing.pointerFrom = pointer?.from
-        drawing.pointerTo = pointer?.to
+        drawing.leader = leader
+        if mark.kind == .callout { drawing.thing = thing }
         if let index = overlay.drawings.firstIndex(where: { $0.number == number }) { overlay.drawings[index] = drawing } else { overlay.drawings.append(drawing) }
         if overlay.drawings.count > 30 { overlay.drawings.removeFirst() }
         startDrawingHover()
         let place = thing.map { " at " + PilotArranger.corners(pixels(of: $0)) } ?? ""
         recorder?.note("Drew #\(number) \(mark.kind.rawValue)\(place) in \(Int(Date().timeIntervalSince(started) * 1000)) ms")
         return nil
+    }
+
+    /// A callout joins the others of this reply, to be laid out with them once their things are found:
+    /// one at a time, labels bunched beside the window and lines crossed each other (19 December 2026).
+    private func drawCallout(_ mark: PilotAnnotation, frame: PilotEncodedFrame, number: Int, replacing: Int?, started: Date, command: PilotCommand) -> PilotCommandResult {
+        func result(_ ok: Bool, _ detail: String) -> PilotCommandResult { .init(command: command, succeeded: ok, detail: detail, milliseconds: Int(Date().timeIntervalSince(started) * 1000)) }
+        let area = mark.area.map { points(of: $0, in: frame) }, jev = self.jev
+        guard let text = mark.text, !text.isEmpty, (mark.what != nil && jev != nil) || area != nil else {
+            if replacing == nil, nextDrawingNumber == number + 1 { nextDrawingNumber = number }
+            return result(false, "Say what it's about.")
+        }
+        let batch = openCallouts ?? startCallouts(frame: frame)
+        let about = mark.what.map { "“\($0)”" } ?? mark.about ?? (mark.area.map { "the place \(PilotArranger.corners($0))" } ?? "")
+        let found = Task { @MainActor [batch] () -> CGRect? in
+            var thing = area
+            if let what = mark.what, let jev, let spot = try? await jev.locate(what) { thing = spot }
+            batch.found(number, thing)
+            return thing
+        }
+        batch.add(.init(number: number, mark: mark, text: text, about: about, started: started, found: found))
+        let id = UUID()
+        let layout = batch.layout
+        pendingDrawings[id] = (number, PilotDrawn(number: number, kind: .callout, about: about, text: text, placing: true), Task { @MainActor [weak self] in
+            await layout?.value
+            self?.pendingDrawings[id] = nil
+            return nil
+        })
+        return result(true, mark.what.map { "Drawing as #\(number), as soon as “\($0)” is found." } ?? "Drawing as #\(number).")
+    }
+
+    /// A new group of callouts. It's laid out once the reply goes on to something else, or ends.
+    private func startCallouts(frame: PilotEncodedFrame) -> PilotCalloutBatch {
+        let batch = PilotCalloutBatch()
+        let earlier = calloutBatches.compactMap(\.layout)
+        openCallouts = batch
+        calloutBatches.append(batch)
+        let display = overlay.displayBounds.isEmpty ? CGDisplayBounds(CGMainDisplayID()) : overlay.displayBounds
+        // The screen is looked at while the things are found: its controls, and where it's busy.
+        let sight = Task { await self.calloutSight(on: display, frame: frame) }
+        batch.layout = Task { @MainActor [weak self] in
+            // Until the reply goes on to something else; or, should nothing say so, a while after the last one.
+            while !batch.isClosed, !(batch.allLookedFor && Date().timeIntervalSince(batch.lastAdded) > 3), !Task.isCancelled {
+                try? await Task.sleep(for: .milliseconds(40))
+            }
+            if self?.openCallouts === batch { self?.openCallouts = nil }
+            for task in earlier { await task.value }
+            // Every thing found, or those found soon after: one slower to find is laid out on its own when it is.
+            let closed = Date()
+            while !batch.allLookedFor, Date().timeIntervalSince(closed) < 1.5, !Task.isCancelled {
+                try? await Task.sleep(for: .milliseconds(40))
+            }
+            let seen = await sight.value
+            self?.layOutCallouts(batch.members.filter { batch.isLookedFor($0.number) }, of: batch, seen: seen)
+            for member in batch.members where !batch.isLookedFor(member.number) {
+                _ = await member.found.value
+                self?.layOutCallouts([member], of: batch, seen: seen)
+            }
+            self?.calloutBatches.removeAll { $0 === batch }
+        }
+        return batch
+    }
+
+    /// The callouts of this reply are all asked for.
+    private func closeCallouts() {
+        openCallouts?.close()
+        openCallouts = nil
+    }
+
+    /// What callouts are laid out around: the controls of the window in front, and how busy each part of
+    /// the screen looks, from the live picture or else the last screenshot.
+    private func calloutSight(on display: CGRect, frame: PilotEncodedFrame) async -> PilotCalloutSight {
+        let capture = self.capture
+        async let scene = PilotAccessibility.scan(displayBounds: display, budget: 0.25)
+        let busy = await Task.detached(priority: .userInitiated) { () -> PilotBusyGrid? in
+            if capture.isRunning, let live = capture.latestFrame() { return PilotBusyGrid.measure(live.image, covering: live.displayBounds) }
+            guard let source = CGImageSourceCreateWithData(frame.jpeg as CFData, nil), let image = CGImageSourceCreateImageAtIndex(source, 0, nil) else { return nil }
+            return PilotBusyGrid.measure(image, covering: frame.displayBounds)
+        }.value
+        let controls = await scene.elements.filter { $0.source == .accessibility && $0.shortRole != "dock" }.map(\.frame)
+        return PilotCalloutSight(controls: controls, busy: busy)
+    }
+
+    /// Puts callouts on the screen together, by the window their things are in. Those whose things
+    /// weren't found are told, as for any drawing.
+    private func layOutCallouts(_ members: [PilotCalloutBatch.Member], of batch: PilotCalloutBatch, seen: PilotCalloutSight) {
+        var ready: [(member: PilotCalloutBatch.Member, thing: CGRect)] = []
+        for member in members where !batch.isDropped(member.number) {
+            if let thing = batch.thing(member.number) {
+                ready.append((member, thing))
+            } else {
+                drawingFailures.append("#\(member.number) " + (member.mark.what.map { "“\($0)”" } ?? member.about))
+            }
+        }
+        guard !ready.isEmpty else { return }
+        let display = overlay.displayBounds.isEmpty ? CGDisplayBounds(CGMainDisplayID()) : overlay.displayBounds
+        let room = usableArea.intersection(display)
+        let numbers = Set(ready.map(\.member.number))
+        let others = overlay.drawings.filter { !numbers.contains($0.number) }
+        var taken = others.map { PilotLayout.hitRect(for: $0.shape, label: $0.label) }
+        if let capsule = capsuleWindow, capsule.isVisible { taken.append(PilotGeometry.globalRect(fromAppKit: capsule.frame).insetBy(dx: -6, dy: -6)) }
+        var leaders = others.compactMap(\.leader)
+        let windows = PilotWindows.list().filter { !$0.putAside }.map(\.bounds)
+        var groups: [(window: CGRect, items: [(member: PilotCalloutBatch.Member, thing: CGRect)])] = []
+        for entry in ready {
+            let window = windows.first { $0.contains(CGPoint(x: entry.thing.midX, y: entry.thing.midY)) } ?? entry.thing
+            if let k = groups.firstIndex(where: { $0.window == window }) { groups[k].items.append(entry) } else { groups.append((window, [entry])) }
+        }
+        for group in groups {
+            let elsewhere = others.compactMap(\.thing) + groups.filter { $0.window != group.window }.flatMap { $0.items.map(\.thing) }
+            let surroundings = PilotCalloutLayout.Surroundings(window: group.window, room: room, taken: taken, leaders: leaders, things: elsewhere,
+                                                               controls: seen.controls.filter { group.window.intersects($0) }, busy: seen.busy)
+            let placed = PilotCalloutLayout.arrange(group.items.map { .init(text: $0.member.text, thing: $0.thing) }, in: surroundings)
+            for (entry, spot) in zip(group.items, placed) {
+                let member = entry.member
+                var drawing = PilotOverlayModel.Drawing(shape: .card(spot.card), label: member.text, start: Date(), number: member.number, ink: member.mark.ink, about: member.about, kind: .callout)
+                drawing.leader = spot.leader
+                drawing.thing = entry.thing
+                if let index = overlay.drawings.firstIndex(where: { $0.number == member.number }) { overlay.drawings[index] = drawing } else { overlay.drawings.append(drawing) }
+                taken.append(spot.card.insetBy(dx: -6, dy: -6))
+                leaders.append(spot.leader)
+                recorder?.note("Drew #\(member.number) callout at \(PilotArranger.corners(pixels(of: entry.thing))) in \(Int(Date().timeIntervalSince(member.started) * 1000)) ms, its card \(spot.side == .inside ? "inside the window" : spot.side.rawValue)")
+            }
+        }
+        if overlay.drawings.count > 30 { overlay.drawings.removeFirst(overlay.drawings.count - 30) }
+        startDrawingHover()
     }
 
     /// Waits a set time on purpose, without ending the job: a time the user gave, or time to read. New words
@@ -3301,6 +3435,7 @@ extension PilotController: PilotPresenting {
     /// Takes drawings away by number, or all of them.
     private func erase(_ numbers: [Int], command: PilotCommand) -> PilotCommandResult {
         // Ones still being aimed go too.
+        for batch in calloutBatches { batch.drop(numbers) }
         for (id, pending) in pendingDrawings where numbers.isEmpty || numbers.contains(pending.number) {
             pending.task.cancel()
             pendingDrawings[id] = nil

@@ -62,20 +62,24 @@ final class SkyfallSessionFixesTests: XCTestCase {
         let display = CGRect(x: 0, y: 0, width: 2240, height: 1260)
         let window = CGRect(x: 600, y: 100, width: 1000, height: 900)
         let button = CGRect(x: 640, y: 180, width: 40, height: 20)
-        let size = CGSize(width: 200, height: 30)
-        let first = try XCTUnwrap(PilotMarkLayout.callout(size, for: button, window: window, on: display, avoiding: []))
+        let text = "Starts a new session"
+        let first = PilotMarkLayout.callout(text, for: button, window: window, on: display, avoiding: [])
         XCTAssertLessThanOrEqual(first.card.maxX, window.minX, "on the left, where the button is")
         XCTAssertEqual(first.card.midY, button.midY, accuracy: 1, "level with it")
-        XCTAssertTrue(button.insetBy(dx: -12, dy: -12).contains(first.to))
+        XCTAssertTrue(button.insetBy(dx: -12, dy: -12).contains(first.leader.tip))
         // A second one about the next button down doesn't cover the first.
         let next = CGRect(x: 640, y: 195, width: 40, height: 20)
-        let second = try XCTUnwrap(PilotMarkLayout.callout(size, for: next, window: window, on: display, avoiding: [first.card]))
+        let second = PilotMarkLayout.callout(text, for: next, window: window, on: display, avoiding: [first.card])
         XCTAssertFalse(second.card.intersects(first.card))
         // Something on the right side goes to the right.
-        let right = try XCTUnwrap(PilotMarkLayout.callout(size, for: CGRect(x: 1500, y: 300, width: 30, height: 30), window: window, on: display, avoiding: []))
+        let right = PilotMarkLayout.callout(text, for: CGRect(x: 1500, y: 300, width: 30, height: 30), window: window, on: display, avoiding: [])
         XCTAssertGreaterThanOrEqual(right.card.minX, window.maxX)
-        // A window filling the screen leaves no room.
-        XCTAssertNil(PilotMarkLayout.callout(size, for: button, window: display, on: display, avoiding: []))
+        // A window filling the screen leaves no room outside: the card goes inside, clear of the button, with a short line.
+        let inside = PilotMarkLayout.callout(text, for: button, window: display, on: display, avoiding: [])
+        XCTAssertTrue(display.contains(inside.card))
+        XCTAssertFalse(inside.card.intersects(button))
+        XCTAssertTrue(button.insetBy(dx: -12, dy: -12).contains(inside.leader.tip))
+        XCTAssertLessThan(inside.leader.length, 200)
     }
 
     func testCalloutsAreReadAndListed() throws {
