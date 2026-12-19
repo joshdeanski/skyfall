@@ -352,6 +352,16 @@ final class PilotJev {
                      "false": "It says what it wants, such as a setting, a page or a button, even one called back or previous."]
     ]
 
+    /// "Let's cancel this. I don't think you saved it to desktop." The quick click pressed Cancel and that
+    /// was all: saving it to the Desktop was left undone (19 December 2026). On jev-1.16.0, one-click
+    /// requests were 0.96 and up, the others 0.17 and under.
+    static let oneClick: [String: Any] = [
+        "type": "noul",
+        "instructions": "Would one click on one control do everything `user_said` asks for, with nothing left to do or put right afterwards?",
+        "criteria": ["true": "It asks for one click and nothing more, such as pressing a button or opening a tab.",
+                     "false": "It asks for more than one thing, or says something is wrong that needs doing again or differently."]
+    ]
+
     static let untilStopped: [String: Any] = [
         "type": "noul",
         "instructions": "Does `user_said` ask for something to go on and on, with no end other than the user saying stop?",
@@ -435,6 +445,7 @@ final class PilotJev {
         questions["to_an_end"] = toAnEnd
         questions["risky"] = ["type": "noul", "instructions": "Would doing what `user_said` asks send, post or publish something, pay, delete, or do something else that is hard to undo?"]
         questions["back"] = Self.back
+        questions["one_click"] = Self.oneClick
         questions["little"] = ["type": "noul", "instructions": "Does `user_said` ask for only a small amount, such as a bit or a little?"]
         questions["thing"] = ["type": "box", "instructions": "the one thing in `screen` that `user_said` wants to be shown"]
         questions["thing_seen"] = ["type": "noul", "instructions": "Does `screen` show the thing that `user_said` wants to be shown?"]
@@ -537,6 +548,10 @@ final class PilotJev {
         case "click":
             if let back = answers["back"]?.yes, back >= Self.yes {
                 desk.note(String(format: "Jev: it goes back to how things were (%.2f), which only Claude knows.", back))
+                return .think
+            }
+            if let one = answers["one_click"]?.yes, one < 0.5 {
+                desk.note(String(format: "Jev: there's more to it than one click (%.2f), so Claude does it.", one))
                 return .think
             }
             // Clicking a switch that's already set would undo it: that needs a proper look.

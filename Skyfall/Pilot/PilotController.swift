@@ -1452,6 +1452,13 @@ final class PilotController {
             self?.learnNames()
         }
         voice.onDoubtful = { [weak self] text in
+            // While a job runs, words only one engine caught still count: "Set the desktop", said as an
+            // export began, was dropped as a noise and the file went to the default folder (19 December 2026).
+            if let self, self.isRunning, PilotEchoFilter.words(text).count >= 3, !self.voice.isEcho(text) {
+                self.sessionLog?.write("Only one speech engine heard it, but it's words, so it goes to the job: “\(text)”")
+                self.handleSpeech(text, source: "voice")
+                return
+            }
             // Only a command for the text is worth it: "new line" is short and easily missed by one of them.
             guard let self, !self.isRunning, self.phase != .awaitingReply else { return }
             Task {
@@ -1699,6 +1706,10 @@ final class PilotController {
     // MARK: Writing
 
     /// From here on, what the user says is typed in the way `setup` says, where the cursor is.
+    func learned(_ note: String) {
+        if let app = PilotAppNotes.add(note) { sessionLog?.write("Kept for next time in \(app): \(note)") }
+    }
+
     func textBoxWithKeyboard() async -> String? {
         guard PilotAccessibility.focusIsText() == true else { return nil }
         let label = PilotAccessibility.focusedLabel() ?? ""
@@ -2368,7 +2379,9 @@ extension PilotController: PilotDesk {
         }
         let windows = PilotArranger.listing(PilotWindows.list(), pixels: { self.pixels(of: $0) })
         let drawn = overlay.drawings.contains { $0.number > 0 } || !pendingDrawings.isEmpty || !known.drawn.isEmpty ? PilotMarkLayout.listing(drawnList) : nil
-        let text = known.news(windows: windows, app: name, menus: menus, drawn: drawn)
+        var text = known.news(windows: windows, app: name, menus: menus, drawn: drawn)
+        // With an app's menus the first time in a job, what was found to work in it before.
+        if !menus.isEmpty, let notes = PilotAppNotes.listing(for: name) { text = [text, notes].compactMap { $0 }.joined(separator: "\n\n") }
         return (text, known)
     }
 

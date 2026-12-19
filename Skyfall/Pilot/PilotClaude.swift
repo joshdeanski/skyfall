@@ -77,6 +77,8 @@ protocol PilotDesk: PilotRunContext {
     func takeDictation(_ setup: PilotScribe.Setup)
     /// The name of the text box that has the keyboard, if one does.
     func textBoxWithKeyboard() async -> String?
+    /// Keeps what Claude found works in an app, "App: what worked", for its next job there.
+    func learned(_ note: String)
     /// Set while the user is dictating: what the model has to know about that.
     var dictating: String? { get }
     /// Whether the request goes on with the job before it. nil when it isn't known.
@@ -92,6 +94,7 @@ protocol PilotDesk: PilotRunContext {
 
 extension PilotDesk {
     func textBoxWithKeyboard() async -> String? { nil }
+    func learned(_ note: String) {}
 }
 
 /// Pilot's Claude engine. It shows Claude a clean screenshot, Claude answers with several actions
@@ -177,7 +180,9 @@ final class PilotClaudeBrain: PilotBrain {
     To pick files in an Open window, press cmd+shift+g and type the folder's path. To pick \
     several, click one and press cmd+a, or drag a box around them, and see what's selected \
     before opening. If a way doesn't take, use another one instead of repeating it. Where \
-    the text is small, look up close before you act.
+    the text is small, look up close before you act. Before the button that finishes a dialog \
+    (Save, Export, Render), check its settings against what they asked, where it goes \
+    included. For something slow, such as a render, `expect` its end with a long `within`.
 
     Before switching something on or off, look at how it is now, up close if it's small, and say \
     in a few words how it was, so you can put it back if they ask. If it's already the way they \
@@ -301,8 +306,8 @@ final class PilotClaudeBrain: PilotBrain {
             helped ? ToolDefinition(
                 name: "done",
                 description: finish + " In the same reply as actions, always fill in `shows`: the screen is then checked for you in a moment, so never end a reply with `look` just to see whether it worked. If the screen doesn't show it, you aren't finished yet and see the screen.",
-                parametersJSON: #"{"type": "object", "properties": {"shows": {"type": "string", "description": "What can be seen on screen once everything the user asked for is so, in enough detail to tell it from before: “a red circle left of the tree”, not “it worked”."}, "message": {"type": "string"}}}"#
-            ) : ToolDefinition(name: "done", description: finish, parametersJSON: #"{"type": "object", "properties": {"message": {"type": "string"}}}"#)
+                parametersJSON: #"{"type": "object", "properties": {"shows": {"type": "string", "description": "What can be seen on screen once everything the user asked for is so, in enough detail to tell it from before: “a red circle left of the tree”, not “it worked”."}, "message": {"type": "string"}, "learned": {"type": "string", "description": \#(Self.learnedDescription)}}}"#
+            ) : ToolDefinition(name: "done", description: finish, parametersJSON: #"{"type": "object", "properties": {"message": {"type": "string"}, "learned": {"type": "string", "description": \#(Self.learnedDescription)}}}"#)
         ]
         if pauses {
             tools.insert(ToolDefinition(
@@ -681,6 +686,7 @@ final class PilotClaudeBrain: PilotBrain {
                         add(call, "Couldn't check it just now, so the rest was called off. Look for yourself.", failed: true)
                     }
                 case .success(.finish(let message, let shows)):
+                    if let learned = Self.learned(call) { desk.learned(learned) }
                     // After actions nobody has seen the result of, Jev looks in place of Claude.
                     var confirmedByLooking = false
                     if !doubted, !asExpected, !onlyPlaced, let shows, ran > 0, let jev {
@@ -1094,6 +1100,16 @@ final class PilotClaudeBrain: PilotBrain {
     private func dictatesNext() async -> Bool {
         await dictationCheck?.value
         return memory.dictatesNext
+    }
+
+    /// What `done`'s `learned` is for, as JSON text.
+    static let learnedDescription = #""Only if something in an app took you more than one try: one short line on what worked, for next time, such as a menu path, a shortcut, where a setting is, or what to click first. Start with the app's name and a colon. About the app, never about this user's files.""#
+
+    /// The line Claude left for next time in `done`, if any.
+    static func learned(_ call: APIToolCall) -> String? {
+        guard let input = (try? JSONSerialization.jsonObject(with: Data(call.arguments.utf8))) as? [String: Any],
+              let text = (input["learned"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines), !text.isEmpty else { return nil }
+        return text
     }
 
     // MARK: Did it register?

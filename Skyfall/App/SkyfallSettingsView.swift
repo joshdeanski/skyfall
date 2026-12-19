@@ -393,6 +393,11 @@ private struct LookSettings: View {
                 Button("Open the latest session log") { SkyfallLogs.openLatestSession() }
                 Button("Show session logs in Finder") { SkyfallLogs.reveal(SkyfallLogs.sessions) }
                 Button("Show test reports in Finder") { SkyfallLogs.reveal(PilotTrialRunner.folder) }
+                Button("Show what Skyfall learned about apps") {
+                    try? FileManager.default.createDirectory(at: PilotAppNotes.folder, withIntermediateDirectories: true)
+                    SkyfallLogs.reveal(PilotAppNotes.folder)
+                }
+                Button("Forget what Skyfall learned about apps", role: .destructive) { PilotAppNotes.forgetAll() }
             } header: {
                 Text("Logs")
             } footer: {

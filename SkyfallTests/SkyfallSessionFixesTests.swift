@@ -125,4 +125,18 @@ final class SkyfallSessionFixesTests: XCTestCase {
         XCTAssertEqual(PilotUtterance.classify("Just open the notes app please"), .instruction("Just open the notes app please"))
         XCTAssertEqual(PilotUtterance.classify("Don't stop, keep going"), .instruction("Don't stop, keep going"))
     }
+
+    func testAppNotesAreKeptNewestFirstAndOnlyInTheirForm() throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("app-notes-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: folder) }
+        XCTAssertEqual(PilotAppNotes.add("Paper: Zoom to Fit needs a click in the page first", in: folder), "Paper")
+        XCTAssertEqual(PilotAppNotes.add("Paper: export goes through File > Export, set Where first", in: folder), "Paper")
+        XCTAssertEqual(PilotAppNotes.add("paper: zoom to fit needs a click in the page first", in: folder), "paper", "the same line again only moves up")
+        XCTAssertNil(PilotAppNotes.add("no app name here", in: folder))
+        let notes = PilotAppNotes.notes(for: "Paper", in: folder)
+        XCTAssertEqual(notes.count, 2)
+        XCTAssertTrue(notes[0].lowercased().hasPrefix("zoom to fit"))
+        for index in 0..<20 { PilotAppNotes.add("Paper: a thing worth knowing number \(index)", in: folder) }
+        XCTAssertEqual(PilotAppNotes.notes(for: "Paper", in: folder).count, PilotAppNotes.mostPerApp)
+    }
 }

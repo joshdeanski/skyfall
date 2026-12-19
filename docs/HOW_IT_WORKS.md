@@ -55,6 +55,10 @@ Smaller models don't always keep to their instructions, so what matters is enfor
   job, a `done` with nothing to tell the user, or straight after acting, is checked against every window on
   screen before it's taken (`allDone`, `notAllDone`). Not after drawing, which the pictures don't show, and
   not when nothing was done.
+- **It learns each app as it's used.** When something in an app took more than one try, Claude can leave
+  a line for next time in `done`'s `learned` ("App: what worked"). The next job in that app gets those lines
+  with its menus (`PilotAppNotes`, kept in Skyfall's Application Support folder, up to 12 per app). Nothing
+  about any app is written into Skyfall; Settings → Look & Logs shows the notes or forgets them.
 - **"Put it back the way it was" goes to Claude**, never to Jev's quick click: only Claude knows how it was.
 - **Waits the model picks a length for**, when the user gave no time, become a reading wait or a plain wait.
 - **What's said to Skyfall is never typed.** In a text field, speech is typed unless it's a command about the
