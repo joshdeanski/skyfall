@@ -1194,7 +1194,14 @@ enum PilotClaudeAction: Equatable {
             return .failure(Unreadable(reason: "Those arguments weren't valid JSON."))
         }
         do {
-            return .success(try call.toolset == nil ? own(call.name, input) : computer(call.name, input))
+            guard call.toolset != nil else { return .success(try own(call.name, input)) }
+            do {
+                return .success(try computer(call.name, input))
+            } catch let error as Unreadable where error.reason.hasSuffix("isn't available here.") {
+                // Haiku sometimes calls one of Pilot's own tools, `look` above all, as if it were one of
+                // the computer's, and was told it isn't there (19 December 2026).
+                return .success(try own(call.name, input))
+            }
         } catch let error as Unreadable {
             return .failure(error)
         } catch {
