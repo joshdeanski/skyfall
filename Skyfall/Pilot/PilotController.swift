@@ -54,6 +54,8 @@ final class PilotController {
     /// The shortcut is being held down to talk.
     private(set) var isHeldToTalk = false
     var permissionProblem: String?
+    /// The user is doing a step handed over to them: their hand on the mouse doesn't stop the job.
+    @ObservationIgnored private(set) var handedOver = false
 
     let overlay = PilotOverlayModel()
 
@@ -393,6 +395,11 @@ final class PilotController {
     /// Opens the connections early, so the first request doesn't wait for them.
     func prewarmBrain() {
         if !hasWarmedReading { hasWarmedReading = true; PilotAccessibility.warmUpReading() }
+        if usesClaudeCode {
+            prewarmClaudeCode()
+            if !PilotSecrets.typeSafeKey.isEmpty { PilotJevClient.warmUp() }
+            return
+        }
         guard let provider = claudeProvider else { return }
         PilotClaudeBrain.warmUp(provider)
         if !PilotSecrets.typeSafeKey.isEmpty { PilotJevClient.warmUp() }
@@ -648,6 +655,7 @@ final class PilotController {
         listenAgain?.cancel()
         PilotLagLog.begin("Close Skyfall")
         endDictation("Skyfall was closed")
+        PilotClaudeCodePool.drain()
         endSessionLog(reason: "capsule closed")
         PilotLagLog.step("session log closed")
         PilotAccessibility.restoreAccessibility()
@@ -1136,11 +1144,12 @@ final class PilotController {
 
     private func makeBrain() -> Result<PilotBrain, PilotStartError> {
         guard let store else { return .failure(.message("Skyfall isn't ready yet.")) }
-        guard let provider = claudeProvider else { return .failure(.message("Add your Anthropic API key in Skyfall's Settings.")) }
+        if usesClaudeCode, !PilotClaudeCodeProcess.isInstalled { return .failure(.message(PilotClaudeCodeError.notInstalled.localizedDescription)) }
+        guard let provider = claudeProvider else { return .failure(.message("Add your Anthropic API key in Skyfall's Settings, or sign in with Claude Code there.")) }
         return .success(PilotClaudeBrain(configuration: .init(
             provider: provider, modelID: claudeModel, apiKey: store.apiKey(for: provider.id),
             headers: store.headers(for: provider.id)
-        ), desk: self, jev: sorter, jevGoesFirst: !isAnswering, memory: memory))
+        ), desk: self, client: usesClaudeCode ? PilotClaudeCodeClient() : PilotClaudeBrain.sharedClient, jev: sorter, jevGoesFirst: !isAnswering, memory: memory))
     }
 
     /// Always the same one, since it may have started on something already.
@@ -1154,9 +1163,30 @@ final class PilotController {
     }
     @ObservationIgnored private var keptJev: (key: String, jev: PilotJev)?
 
-    /// The first Anthropic-style provider that has a key.
+    /// The first Anthropic-style provider that has a key, or Anthropic itself through Claude Code.
     private var claudeProvider: Provider? {
-        store?.providers.first { $0.apiFormat == .anthropic && !(store?.apiKey(for: $0.id) ?? "").isEmpty }
+        if usesClaudeCode { return store == nil ? nil : SkyfallStore.anthropic }
+        return store?.providers.first { $0.apiFormat == .anthropic && !(store?.apiKey(for: $0.id) ?? "").isEmpty }
+    }
+
+    /// Claude through the Claude Code CLI's own sign-in, instead of an API key.
+    private var usesClaudeCode: Bool { settings.claudeAccess == .claudeCode }
+
+    /// Who answers the small requests on the side (notes, writing, tidying dictation).
+    private var helperClient: any ChatStreaming { usesClaudeCode ? PilotClaudeCodeClient() : PilotClaudeBrain.sharedClient }
+
+    /// Starts a Claude Code process ahead of the next job, so it doesn't wait for the CLI to start.
+    private func prewarmClaudeCode() {
+        guard PilotClaudeCodeProcess.isInstalled else { return }
+        let helped = jev != nil
+        let system = PilotClaudeCodeClient.systemPrompt(
+            system: PilotClaudeBrain.system,
+            tools: PilotClaudeBrain.tools(pauses: settings.safetyPauses, helped: helped, dictates: settings.typesWhatISay),
+            toolsets: [PilotClaudeBrain.computerToolset(helped: helped)]
+        )
+        let effort = PilotClaudeCodeClient.effort(memory.thinks ? PilotClaudeBrain.thinking : PilotClaudeBrain.quick)
+        let model = claudeModel
+        Task.detached(priority: .utility) { PilotClaudeCodePool.prewarm(model: model, systemPrompt: system, effort: effort) }
     }
 
     func brainDescription() -> String {
@@ -1366,6 +1396,7 @@ final class PilotController {
     private func handle(_ signal: PilotTakeoverMonitor.Signal) {
         switch signal {
         case .moved:
+            if handedOver { return }
             if !isRunning, phase != .confirming { return returnPointerNow() }
             // Whatever it's doing, the safety countdown included: your hand on the mouse means stop.
             guard isRunning || phase == .confirming else { return }
@@ -1388,7 +1419,7 @@ final class PilotController {
                 dismiss()
             }
         case .takeover:
-            guard isRunning, phase != .confirming else { return }
+            guard isRunning, phase != .confirming, !handedOver else { return }
             sessionLog?.write("User clicked, scrolled or typed while Skyfall was acting: stopping.")
             stop(reason: "You took over", cause: "you clicking, scrolling or typing")
         }
@@ -1747,7 +1778,7 @@ final class PilotController {
         chat.anthropicThinking = .off
         var text = ""
         do {
-            for try await more in PilotScribe.words(of: chat, from: PilotClaudeBrain.sharedClient, within: .seconds(20), onUsage: { [weak self] in self?.recorder?.usage($0, model: PilotScribe.tidyModel) }) { text += more }
+            for try await more in PilotScribe.words(of: chat, from: helperClient, within: .seconds(20), onUsage: { [weak self] in self?.recorder?.usage($0, model: PilotScribe.tidyModel) }) { text += more }
         } catch {
             sessionLog?.write("The note taker couldn't look at the steps: \(error.localizedDescription)")
             return []
@@ -1808,13 +1839,13 @@ final class PilotController {
             guard let self, let provider = self.claudeProvider, let store = self.store else { return AsyncThrowingStream { $0.finish() } }
             let model = self.claudeModel
             let request = PilotWriter.request(question, model: model, provider: provider, apiKey: store.apiKey(for: provider.id), headers: store.headers(for: provider.id))
-            return PilotScribe.words(of: request, from: PilotClaudeBrain.sharedClient, within: .seconds(8)) { self.recorder?.usage($0, model: model) }
+            return PilotScribe.words(of: request, from: self.helperClient, within: .seconds(8)) { self.recorder?.usage($0, model: model) }
         }
         scribe.tidy = { [weak self] said, soFar, setup in
             guard let self, let provider = self.claudeProvider, let store = self.store else { return said }
             let request = PilotScribe.tidyRequest(said, soFar: soFar, setup: setup, provider: provider, apiKey: store.apiKey(for: provider.id), headers: store.headers(for: provider.id))
             var text = ""
-            for try await more in PilotScribe.words(of: request, from: PilotClaudeBrain.sharedClient, within: PilotScribe.longestTidying, onUsage: { self.recorder?.usage($0, model: PilotScribe.tidyModel) }) { text += more }
+            for try await more in PilotScribe.words(of: request, from: self.helperClient, within: PilotScribe.longestTidying, onUsage: { self.recorder?.usage($0, model: PilotScribe.tidyModel) }) { text += more }
             return text.trimmingCharacters(in: .whitespacesAndNewlines)
         }
         // Never type into a password field, whoever has it open.
@@ -2412,6 +2443,35 @@ extension PilotController: PilotRunContext {
 extension PilotController: PilotDesk {
     /// The size Anthropic recommends for general desktop use.
     nonisolated static let claudeScreenSize: CGFloat = 1280
+
+    func handsOver(_ ask: String?) {
+        if let ask {
+            handedOver = true
+            phase = .waiting
+            waitLeft = nil
+            overlay.isThinking = false
+            // Their own pointer, where they left it.
+            input.returnPointer()
+            showCapsuleBubble(ask)
+            speakIfWanted(ask)
+        } else {
+            handedOver = false
+            if phase == .waiting { phase = .acting }
+            // Skyfall's cursor goes on from where theirs is now.
+            if isRunning { input.resetCursor() }
+        }
+    }
+
+    func waitsBySelf(_ why: String?) {
+        if let why {
+            phase = .waiting
+            waitLeft = nil
+            overlay.isThinking = false
+            showCapsuleBubble(why)
+        } else if phase == .waiting {
+            phase = .acting
+        }
+    }
 
     var pausesBeforeRisks: Bool { settings.safetyPauses }
     var typesWhatTheySay: Bool { settings.typesWhatISay }

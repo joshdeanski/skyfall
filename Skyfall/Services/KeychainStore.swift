@@ -41,7 +41,9 @@ struct KeychainStore: Sendable {
 
         let updateStatus = SecItemUpdate(query as CFDictionary, attributes as CFDictionary)
         if updateStatus == errSecSuccess { return true }
-        guard updateStatus == errSecItemNotFound else { return false }
+        // Kept by a build signed another way, it can't be changed without asking, and a new key typed
+        // in was refused (19 December 2026). A new value is being saved, so the old one goes.
+        if updateStatus != errSecItemNotFound, !delete(account: account) { return false }
 
         var addQuery = query
         addQuery[kSecValueData as String] = data
@@ -52,7 +54,13 @@ struct KeychainStore: Sendable {
         return addStatus == errSecSuccess
     }
 
-    func delete(account: String) {
-        SecItemDelete(baseQuery(account: account) as CFDictionary)
+    /// Only ever when the user saves or removes a key, so macOS may ask once for an item that a build
+    /// signed another way kept.
+    @discardableResult
+    func delete(account: String) -> Bool {
+        var query = baseQuery(account: account)
+        query.removeValue(forKey: kSecUseAuthenticationUI as String)
+        let status = SecItemDelete(query as CFDictionary)
+        return status == errSecSuccess || status == errSecItemNotFound
     }
 }

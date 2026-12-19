@@ -475,7 +475,12 @@ private final class ChatRequestHolder: @unchecked Sendable {
     }
 }
 
-struct APIClient: Sendable {
+/// Anything that answers a chat request with streamed events: Anthropic's API, or Claude Code.
+protocol ChatStreaming: Sendable {
+    func streamChat(_ request: ChatRequest) -> AsyncThrowingStream<StreamEvent, Error>
+}
+
+struct APIClient: ChatStreaming {
     let session: URLSession
 
     init(session: URLSession? = nil) {

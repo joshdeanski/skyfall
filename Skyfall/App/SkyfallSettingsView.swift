@@ -286,7 +286,25 @@ private struct GeneralSettings: View {
             }
 
             Section {
-                if store.hasAnthropicKey {
+                Picker("Claude through", selection: binding(\.claudeAccess)) {
+                    ForEach(PilotClaudeAccess.allCases) { Text($0.title).tag($0) }
+                }
+                if controller.settings.claudeAccess == .claudeCode {
+                    if PilotClaudeCodeProcess.isInstalled {
+                        LabeledContent("Claude Code") {
+                            Label("Installed", systemImage: "checkmark.circle.fill").foregroundStyle(.green)
+                        }
+                    } else {
+                        LabeledContent("Claude Code") {
+                            Label("Not found", systemImage: "exclamationmark.circle.fill").foregroundStyle(.orange)
+                        }
+                        Link("Install Claude Code", destination: URL(string: "https://claude.com/claude-code")!)
+                            .font(.callout)
+                    }
+                    Text(PilotClaudeAccess.claudeCode.detail + " It uses your Claude plan's limits. If it says you're not signed in, run `claude` once in Terminal and log in. Skyfall never reads your Claude credentials.")
+                        .font(.callout).foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                } else if store.hasAnthropicKey {
                     LabeledContent("Anthropic API key") {
                         HStack {
                             Text("Saved in Keychain").foregroundStyle(.secondary)

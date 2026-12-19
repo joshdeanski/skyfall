@@ -27,7 +27,15 @@ struct PilotGoalCheck: Equatable, Sendable {
     func notOver(_ goal: String) -> String? {
         if reached >= PilotJev.yes { return nil }
         guard reached <= PilotJev.no || offers >= PilotJev.yes || unfinished >= PilotJev.yes else { return nil }
-        return "Not finished: they asked for “\(goal)”, and that hasn't been reached yet. Keep at it, and don't hand it back to them: what you're missing is somewhere you haven't looked yet, such as the details or notes of the things involved or a list linked to them. When something has to happen first, such as someone else's turn, `wait` for the screen to change, then go on. Finish only once it's reached, or they say stop."
+        return "Not finished: they asked for “\(goal)”, and that hasn't been reached yet. Keep at it, and don't hand it back to them: what you're missing is somewhere you haven't looked yet, such as the details or notes of the things involved or a list linked to them. When something has to happen first, such as someone else's turn or a reply, `expect` it with a long `within`, then go on. Finish only once it's reached, or they say stop."
+    }
+
+    /// Once Claude has been turned down twice in a row: whether it's giving up on one part of a job with
+    /// many, and what to tell it then. It may leave that part, but not the job: Haiku stopped a run of
+    /// fifteen parts at the second, over one it wouldn't do without a note it couldn't find (19 December 2026).
+    func givesUp(_ goal: String) -> String? {
+        guard reached <= PilotJev.no, unfinished >= PilotJev.yes || offers >= PilotJev.yes else { return nil }
+        return "Not finished: they asked for “\(goal)”, and that hasn't been reached. If you can't do this part, leave it as it is and go on to the next part, or, if the next part comes by itself, `wait` for it. Don't end the job over one part: all the rest would be left undone."
     }
 }
 
@@ -87,8 +95,10 @@ struct PilotPace: Equatable, Sendable {
     mutating func heard(walk: Double, untilStop: Double, timed: Double, toEnd: Double = 0, said: String = "") {
         if walk >= PilotJev.yes { walksThrough = true }
         if untilStop >= PilotJev.yes { untilStopped = true }
-        if toEnd >= PilotJev.yes, goal == nil, !said.isEmpty { goal = said }
-        if timed >= 0.5 { timeGiven = true } else if timeGiven == nil { timeGiven = false }
+        if toEnd >= PilotJev.yes, goal == nil, !said.isEmpty { goal = Self.aim(of: said) }
+        // A clear yes: "if it looks stuck, wait a few seconds" was heard as 0.54, and every wait Haiku chose
+        // for itself, 3 to 5 s after each click, was kept in a timed job (19 December 2026).
+        if timed >= PilotJev.yes { timeGiven = true } else if timeGiven == nil { timeGiven = false }
     }
 
     /// What a command would move on, if anything. `point` is where a click goes, on the screen.
@@ -121,6 +131,12 @@ struct PilotPace: Equatable, Sendable {
     /// The longest a wait the model chose for itself lasts when nothing on screen changes, in seconds.
     static let longestPickedWait: Double = 2
 
+    /// Whether a finish that gives up on part of a job with a goal may still be turned down, once two in
+    /// a row have been: Claude is then told it may leave that part, but not the job.
+    var mayPushOn: Bool {
+        goal != nil && !walksThrough && !untilStopped && refused < Self.mostPushesOn && refusedInAll < Self.mostRefusalsOnTheWay
+    }
+
     /// Whether a finish may still be turned down.
     var mayRefuse: Bool {
         // Getting to a goal can take many more steps than a tour has parts, each a chance to stop early.
@@ -150,8 +166,16 @@ struct PilotPace: Equatable, Sendable {
 
     /// Finishes turned down in all, in one job: the last stop, should Jev keep seeing more that isn't there.
     static let mostRefusalsInAll = 8
-    /// The same for a job with a goal.
-    static let mostRefusalsOnTheWay = 30
+    /// The same for a job with a goal. A job of many parts was down 6 after two of fifteen (19 December 2026).
+    static let mostRefusalsOnTheWay = 60
+    /// Finishes in a row that give up on a part, turned down before one stands.
+    static let mostPushesOn = 5
+    /// How often Skyfall has waited for something new in the part of the job Claude gave up on. Back to
+    /// 0 when a new part comes up.
+    var leftPart = 0
+    /// Times in one part that a little news, such as a line that came up, is handed back to Claude
+    /// before only a new part is.
+    static let mostLittleNews = 3
     /// How long something playing or loading is watched before reading starts anyway.
     static let longestPlaying = 60.0
 
@@ -182,5 +206,57 @@ struct PilotPace: Equatable, Sendable {
     /// A line as it's compared with what was there before.
     static func plain(_ line: String) -> String {
         line.lowercased().split(whereSeparator: \.isWhitespace).joined(separator: " ")
+    }
+
+    // MARK: What a request is for
+
+    /// What a request is for, to say back to Claude and to check against: its first line, and of a long
+    /// one only the first sentences. A request quoted back whole, with everything it allowed, read to Haiku
+    /// as the same instructions pushed on it again without a yes, and it stopped (19 December 2026).
+    static func aim(of said: String) -> String {
+        let text = said.trimmingCharacters(in: .whitespacesAndNewlines)
+        let line = text.split(whereSeparator: \.isNewline).map { $0.trimmingCharacters(in: .whitespaces) }.first { !$0.isEmpty } ?? text
+        guard line.count > longestAim else { return line }
+        var kept = ""
+        line.enumerateSubstrings(in: line.startIndex..., options: .bySentences) { sentence, _, _, stop in
+            guard let sentence = sentence?.trimmingCharacters(in: .whitespaces), !sentence.isEmpty else { return }
+            if !kept.isEmpty, kept.count + sentence.count + 1 > longestAim { stop = true; return }
+            kept = kept.isEmpty ? sentence : kept + " " + sentence
+        }
+        return kept.count > longestAim ? String(kept.prefix(longestAim - 1)) + "…" : kept
+    }
+
+    static let longestAim = 240
+
+    // MARK: News while waiting
+
+    /// How often the screen is read through a long wait.
+    static let readEvery: Duration = .seconds(1)
+    /// New words on the screen that make news: a message or a new page, not a misread word or a label.
+    static let newsWords = 3
+    /// New words that make a new part of a job: a page of its own, not a line on the same one.
+    static let nextPartWords = 8
+
+    /// The words of a line read off the screen, as they're compared through a wait: without figures, so
+    /// a clock or a count going on is nothing new.
+    static func steadyWords(_ line: String) -> [String] {
+        line.lowercased().split(whereSeparator: \.isWhitespace).map { word in
+            String(word.filter { !$0.isNumber }).trimmingCharacters(in: .punctuationCharacters.union(.symbols))
+        }.filter { $0.filter(\.isLetter).count >= 2 }
+    }
+
+    /// Lines in `now` with words that were nowhere in `before`, and how many such words there are. A
+    /// word misread, or a line read in two pieces, brings nothing new.
+    static func news(_ now: [String], since before: [String]) -> (lines: [String], words: Int) {
+        var known = Set(before.flatMap(steadyWords)), lines: [String] = [], count = 0
+        for line in now {
+            let words = steadyWords(line)
+            let new = Set(words).subtracting(known)
+            guard words.count >= 2, !new.isEmpty else { continue }
+            lines.append(line.trimmingCharacters(in: .whitespaces))
+            count += new.count
+            known.formUnion(new)
+        }
+        return (lines, count)
     }
 }

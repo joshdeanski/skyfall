@@ -35,8 +35,9 @@ Skyfall lives in the menu bar. Press **⌃⌥Space** to open it; you can change 
 ## What you need
 
 - A Mac with **macOS 26** or later (Apple silicon recommended).
-- An **Anthropic API key** ([console.anthropic.com](https://console.anthropic.com)). Skyfall runs on Claude and
-  its computer-use tools; Haiku 5.5, Sonnet 5.5 and Opus 5.5 can be chosen.
+- An **Anthropic API key** ([console.anthropic.com](https://console.anthropic.com)), or **Claude Code** signed
+  in to your Claude account (choose "Claude Code sign-in" in Settings, and Skyfall runs `claude` on your plan's
+  limits). Haiku 5.5, Sonnet 5.5 and Opus 5.5 can be chosen.
 - Optional: a **TypeSafe API key** ([typesafe.ai](https://typesafe.ai)) for Jev, a quick model that does
   simple things itself (a click, a scroll, opening an app, pointing something out), finds things on screen by
   name and checks the work. Skyfall is much quicker with it, and some features need it.
@@ -49,8 +50,9 @@ Skyfall lives in the menu bar. Press **⌃⌥Space** to open it; you can change 
 
 Get `Skyfall-<version>.dmg` from the [latest release](https://github.com/joshdeanski/skyfall/releases/latest),
 open it and drag Skyfall into Applications. It's signed and notarized by Apple, so it opens without a
-warning. Open it, paste your Anthropic key in the Settings window that appears, and allow the permissions
-below when macOS asks. Or build it yourself:
+warning. Open it, paste your Anthropic key (or choose Claude Code sign-in) in the Settings window that
+appears, and allow the permissions below when macOS asks. Check for Updates in the menu bar looks for a newer
+release here. Or build it yourself:
 
 ## Build and run
 
@@ -84,6 +86,7 @@ them).
 - **TypeSafe**, if you add a key, gets a picture of your front window, what you said and your app names each
   time you ask for something.
 - **ElevenLabs** or **OpenRouter**, if you chose one for the voice, gets the text of each reply that's read out.
+- **GitHub** gets a request for the latest release when you choose Check for Updates.
 - Nothing else leaves your Mac. Speech is turned into words on your Mac. Keys are kept in your Keychain.
 - Nothing you say or see is logged. The only thing Skyfall writes down is short notes on how apps work, kept
   on your Mac; see or forget them in Settings → Look.

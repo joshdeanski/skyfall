@@ -242,7 +242,8 @@ final class PilotSessionRecorder {
         let first = Set(PilotEchoFilter.words(a)).subtracting(PilotEchoFilter.ignoredWords)
         let second = Set(PilotEchoFilter.words(b)).subtracting(PilotEchoFilter.ignoredWords)
         guard !first.isEmpty, !second.isEmpty else { return false }
-        return Double(first.intersection(second).count) / Double(min(first.count, second.count)) >= 0.6
+        // Against the longer of the two: "go" after a long request that says "go on" is no repeat of it.
+        return Double(first.intersection(second).count) / Double(max(first.count, second.count)) >= 0.6
     }
 
     static func seconds(_ value: TimeInterval) -> String { String(format: "%.1f s", value) }

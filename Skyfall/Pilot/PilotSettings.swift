@@ -59,6 +59,8 @@ struct PilotSettings: Codable, Equatable, Sendable {
     var showTimings = false
     var hotKey: PilotHotKey.Shortcut = .default
     var claudeModel: String = "claude-sonnet-5-5"
+    /// Through an API key, or through Claude Code's own sign-in.
+    var claudeAccess: PilotClaudeAccess = .apiKey
     var alwaysListen = true
     /// Hold the shortcut to talk, let go to send. For rooms with other people or noise in them.
     var holdToTalk = false
@@ -109,6 +111,7 @@ struct PilotSettings: Codable, Equatable, Sendable {
         showTimings = (try? c.decode(Bool.self, forKey: .showTimings)) ?? defaults.showTimings
         hotKey = (try? c.decode(PilotHotKey.Shortcut.self, forKey: .hotKey)) ?? defaults.hotKey
         claudeModel = (try? c.decode(String.self, forKey: .claudeModel)) ?? defaults.claudeModel
+        claudeAccess = (try? c.decode(PilotClaudeAccess.self, forKey: .claudeAccess)) ?? defaults.claudeAccess
         alwaysListen = (try? c.decode(Bool.self, forKey: .alwaysListen)) ?? defaults.alwaysListen
         holdToTalk = (try? c.decode(Bool.self, forKey: .holdToTalk)) ?? defaults.holdToTalk
         typeOnly = (try? c.decode(Bool.self, forKey: .typeOnly)) ?? defaults.typeOnly

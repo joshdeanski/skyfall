@@ -91,17 +91,27 @@ enum PilotAppNotes {
     /// The lines worth keeping from what the note taker said, each starting with the app's name. A line
     /// that names one of `apps` keeps it; one that doesn't goes to `app`, the one in front. A note about
     /// DaVinci Resolve went to Notes, which was in front when it was made (19 December 2026).
+    /// The app's name may come in brackets, as the steps have it. A note that says there's nothing worth
+    /// keeping is no note: "[Browser]: … nothing is worth keeping" was kept, and shown to Claude as a finding
+    /// (19 December 2026).
     static func lines(fromTaker text: String, app: String, apps: Set<String> = []) -> [String] {
         text.split(separator: "\n").map { $0.trimmingCharacters(in: .whitespaces).trimmingCharacters(in: CharacterSet(charactersIn: "-•* ")) }
-            .filter { !$0.isEmpty && $0.uppercased() != "NONE" && $0.count >= 12 }
+            .filter { !$0.isEmpty && $0.uppercased() != "NONE" && $0.count >= 12 && !saysNothing($0) }
             .prefix(2)
             .map { line in
                 if let colon = line.firstIndex(of: ":") {
-                    let named = line[..<colon].trimmingCharacters(in: .whitespaces)
-                    if named.lowercased() == app.lowercased() || apps.contains(where: { $0.lowercased() == named.lowercased() }) { return line }
+                    let named = line[..<colon].trimmingCharacters(in: .whitespaces).trimmingCharacters(in: CharacterSet(charactersIn: "[]"))
+                    let rest = line[line.index(after: colon)...].trimmingCharacters(in: .whitespaces)
+                    if named.lowercased() == app.lowercased() { return "\(app): \(rest)" }
+                    if let other = apps.first(where: { $0.lowercased() == named.lowercased() }) { return "\(other): \(rest)" }
                 }
                 return "\(app): \(line)"
             }
+    }
+
+    private static func saysNothing(_ line: String) -> Bool {
+        let lower = line.lowercased()
+        return ["worth keeping", "nothing to keep", "nothing to note", "no lasting"].contains { lower.contains($0) } || line.uppercased().hasSuffix(": NONE")
     }
 
     static func forgetAll(in folder: URL = folder) {

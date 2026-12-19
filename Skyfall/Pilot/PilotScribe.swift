@@ -220,7 +220,7 @@ final class PilotScribe {
     }
 
     /// The text of a reply as it comes in, and what it used at the end.
-    static func words(of request: ChatRequest, from client: APIClient, within limit: Duration, onUsage: @escaping @MainActor (TokenUsage) -> Void) -> AsyncThrowingStream<String, Error> {
+    static func words(of request: ChatRequest, from client: any ChatStreaming, within limit: Duration, onUsage: @escaping @MainActor (TokenUsage) -> Void) -> AsyncThrowingStream<String, Error> {
         AsyncThrowingStream { continuation in
             let reading = Task { @MainActor in
                 var usage: TokenUsage?

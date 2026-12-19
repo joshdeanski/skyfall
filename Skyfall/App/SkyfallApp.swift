@@ -28,7 +28,7 @@ final class SkyfallAppDelegate: NSObject, NSApplicationDelegate {
         // The first time, or with no key yet: there's nothing to do before the key is in.
         let environment = ProcessInfo.processInfo
         let underTest = environment.environment["XCTestConfigurationFilePath"] != nil || environment.arguments.contains("-pilotTest") || environment.arguments.contains("-quiet")
-        if !store.hasAnthropicKey, !underTest {
+        if !store.hasAnthropicKey, PilotController.shared.settings.claudeAccess == .apiKey, !underTest {
             settings.show(.general)
         }
     }

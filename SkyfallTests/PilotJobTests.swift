@@ -165,6 +165,37 @@ final class PilotJobTests: XCTestCase {
         XCTAssertTrue(sentText.contains(PilotClaudeBrain.spoken))
     }
 
+    /// "go" after the user stopped a job with a goal: Haiku couldn't tell it from words it shouldn't
+    /// trust, wanted a yes for a step already allowed, and gave the job back (19 December 2026).
+    func testANudgeAfterAStopGoesOnWithWhatWasAskedBefore() async throws {
+        StubClaude.replies = [.calls([Self.done]), .calls([Self.done])]
+        var answer = StubJev.answer("more")
+        answer["to_an_end"] = ["type": "noul", "noul": 0.95]
+        answer["reached"] = ["type": "noul", "noul": 0.95]
+        StubJev.answers = [answer]
+        let desk = FakeDesk()
+        let asked = "Answer each question on this page in turn, until the end screen shows.\n\nNever ask me anything."
+        try await run(asked, on: desk, reflex: true)
+        desk.goesOnWithJob = true
+        try await run("go", on: desk, history: ["User: Answer each question on this page"], reflex: true)
+        // Its aim only, not all it said: the curly quotes come out escaped here.
+        XCTAssertTrue(sentText.contains("Before this they asked for \\U201cAnswer each question on this page in turn, until the end screen shows.\\U201d. That still stands"))
+        XCTAssertTrue(sentText.contains(PilotClaudeBrain.thePicture))
+        StubClaude.replies = [.calls([Self.done])]
+        try await run("now open the mail app and write to the team", on: desk, history: ["User: go"], reflex: true)
+        XCTAssertEqual(sentText.components(separatedBy: "That still stands").count, 2, "a request of its own stands alone")
+    }
+
+    func testAStepOnlyTheUserMayDoIsHandedOverAndTheJobGoesOn() async throws {
+        let hand = Call(name: "hand_over", input: #"{"ask":"Tick the box: I'll go on from there.","shows":"the box is ticked"}"#, own: true)
+        StubClaude.replies = [.calls([hand, Self.key("Return"), Self.done])]
+        StubJev.shown = [0.95]
+        let desk = FakeDesk()
+        try await run("pay for it", on: desk, reflex: true)
+        XCTAssertTrue(StubJev.expected.contains("the box is ticked"))
+        XCTAssertTrue(desk.did.contains { if case .key("Return") = $0 { true } else { false } }, "what comes after it runs once it's done")
+    }
+
     func testRememberIsReadAndOffered() {
         let call = APIToolCall(id: "1", name: "remember", arguments: #"{"text": "Rows must be cleared within 2 minutes."}"#)
         XCTAssertEqual(try? PilotClaudeAction.read(call).get(), .remember("Rows must be cleared within 2 minutes."))

@@ -205,3 +205,108 @@ final class SkyfallFrustrationFixesTests: XCTestCase {
         XCTAssertTrue(PilotUtterance.unfinishedEndings.contains("about"))
     }
 }
+
+/// A timed job stopped and nudged on (19 December 2026): a wait for a moment told together with what
+/// was to be done then, a request quoted back whole, and "go" after a stop.
+@MainActor
+final class SkyfallWaitAndNudgeTests: XCTestCase {
+    func testWhatARequestIsForIsItsFirstLineOrFirstSentences() {
+        let long = "Answer each question on this page in turn, until the end screen shows.\n\nNever ask me anything. Everything here is allowed."
+        XCTAssertEqual(PilotPace.aim(of: long), "Answer each question on this page in turn, until the end screen shows.")
+        XCTAssertEqual(PilotPace.aim(of: "  beat this bot  "), "beat this bot")
+        let oneLine = String(repeating: "Keep playing until someone wins the game. ", count: 10)
+        let aim = PilotPace.aim(of: oneLine)
+        XCTAssertLessThanOrEqual(aim.count, PilotPace.longestAim)
+        XCTAssertTrue(aim.hasPrefix("Keep playing until someone wins the game."))
+        var pace = PilotPace()
+        pace.heard(walk: 0, untilStop: 0, timed: 0, toEnd: 0.95, said: long)
+        XCTAssertEqual(pace.goal, "Answer each question on this page in turn, until the end screen shows.")
+    }
+
+    func testWordsThatCameUpWhileWaitingAreNewsAndAClockGoingOnIsNot() {
+        let before = ["Waiting room · Team call", "Elapsed 00:25.26", "-04:19.74", "Lobby"]
+        XCTAssertEqual(PilotPace.news(["Waiting room · Team call", "Elapsed 00:31.02", "-04:13.98", "Lobby"], since: before).words, 0, "only figures moved")
+        XCTAssertEqual(PilotPace.news(["Waiting rnom · Team call", "Elapsed 00:31.02", "Lobby"], since: before).words, 1, "a word misread")
+        XCTAssertEqual(PilotPace.news(["Waiting room", "Team call", "Lobby"], since: before).words, 0, "a line read in two pieces")
+        let found = PilotPace.news(["Waiting room · Team call", "Lobby", "The host has let you in now"], since: before)
+        XCTAssertGreaterThanOrEqual(found.words, PilotPace.newsWords)
+        XCTAssertEqual(found.lines, ["The host has let you in now"])
+    }
+
+    func testTheWatchKeepsOnlyRealNewsAndTheScreenItCameFrom() {
+        let watch = PilotNewsWatch()
+        watch.read(["Waiting room · Team call", "Elapsed 00:25.26"], sequence: 1)
+        watch.read(["Waiting room · Team call", "Elapsed 00:26.40", "Connecting"], sequence: 2)
+        XCTAssertNil(watch.news, "a figure and one word")
+        watch.read(["Waiting room · Team call", "The host has let you in now"], sequence: 3)
+        XCTAssertEqual(watch.news?.text, "The host has let you in now")
+        XCTAssertEqual(watch.news?.sequence, 3)
+    }
+
+    /// Once Claude gives up on a part, Skyfall waits for a new page, not a new line on the same one.
+    func testTheNextPartIsANewPageNotALine() {
+        let watch = PilotNewsWatch(enough: PilotPace.nextPartWords)
+        watch.read(["Orders · Awaiting shipment", "1:56:04 AM", "Viewing 1–4 of 4"], sequence: 1)
+        watch.read(["Orders · Awaiting shipment", "1:57:30 AM", "Viewing 1–4 of 4", "Saved just now"], sequence: 2)
+        XCTAssertNil(watch.news, "a clock and a short line")
+        watch.read(["Question 3 of 15", "Plan the camping trip for the group", "The clock starts when the page appears. Read it before you start."], sequence: 3)
+        XCTAssertEqual(watch.news?.sequence, 3)
+    }
+
+    /// A box only a person may tick ended a timed run: it's handed to them, and the job waits for it.
+    func testAHandOverIsReadAndOnlyOfferedWithChecking() {
+        let call = APIToolCall(id: "1", name: "hand_over", arguments: #"{"ask": "Tick “I'm not a robot”.", "shows": "the box is ticked"}"#)
+        XCTAssertEqual(try? PilotClaudeAction.read(call).get(), .handOver("Tick “I'm not a robot”.", shows: "the box is ticked"))
+        XCTAssertNil(try? PilotClaudeAction.read(APIToolCall(id: "2", name: "hand_over", arguments: #"{"ask": "Tick it."}"#)).get(), "nothing to wait for")
+        XCTAssertTrue(PilotClaudeBrain.tools(pauses: false, helped: true).contains { $0.name == "hand_over" })
+        XCTAssertFalse(PilotClaudeBrain.tools(pauses: false, helped: false).contains { $0.name == "hand_over" }, "it waits on Jev's checking")
+    }
+
+    func testANoteThatSaysThereIsNothingToKeepIsNoNote() {
+        XCTAssertEqual(PilotAppNotes.lines(fromTaker: "[Paper]: the steps show the page was read; no lasting lesson, so nothing is worth keeping.", app: "Paper"), [])
+        XCTAssertEqual(PilotAppNotes.lines(fromTaker: "Paper: NONE", app: "Paper"), [])
+        XCTAssertEqual(PilotAppNotes.lines(fromTaker: "[Paper]: export is under File > Export", app: "Paper"), ["Paper: export is under File > Export"])
+    }
+
+    func testANudgeIsNoRepeatOfALongRequest() {
+        XCTAssertFalse(PilotSessionRecorder.soundsLike("go", "Keep answering the questions and never stop to wait for me: go on"))
+        XCTAssertTrue(PilotSessionRecorder.soundsLike("open the weather site", "open the weather site please"))
+    }
+
+    /// Two of fifteen parts in, Haiku gave up on one it wouldn't do and the whole job ended with it.
+    func testAJobWithAGoalIsntGivenUpOverOnePart() {
+        var pace = PilotPace()
+        pace.heard(walk: 0, untilStop: 0, timed: 0, toEnd: 0.95, said: "Answer each question on this page in turn")
+        pace.refuse()
+        pace.refuse()
+        XCTAssertFalse(pace.mayRefuse)
+        XCTAssertTrue(pace.mayPushOn, "it may leave the part, not the job")
+        for _ in 2..<PilotPace.mostPushesOn { pace.refuse() }
+        XCTAssertFalse(pace.mayPushOn, "but not for ever with nothing done")
+        pace.did(.wait(milliseconds: 1000), turn: nil)
+        XCTAssertTrue(pace.mayRefuse)
+        var tour = PilotPace()
+        tour.heard(walk: 0.9, untilStop: 0, timed: 0)
+        tour.refuse()
+        tour.refuse()
+        XCTAssertFalse(tour.mayPushOn, "only a job with a goal")
+
+        let goal = "Answer each question on this page in turn"
+        XCTAssertNotNil(PilotGoalCheck(reached: 0.07, offers: 0.04, unfinished: 0.93).givesUp(goal))
+        XCTAssertNil(PilotGoalCheck(reached: 0.6, offers: 0.04, unfinished: 0.93).givesUp(goal), "it may be there")
+        XCTAssertNil(PilotGoalCheck(reached: 0.07, offers: 0.04, unfinished: 0.1).givesUp(goal), "it says it's done")
+    }
+
+    /// "If it looks stuck, wait a few seconds" isn't a time to wait after every click.
+    func testOnlyAClearYesGivesTheJobATime() {
+        var pace = PilotPace()
+        pace.heard(walk: 0, untilStop: 0, timed: 0.54, toEnd: 0.98, said: "Do the questions. If it looks stuck, wait a few seconds")
+        XCTAssertEqual(pace.timeGiven, false)
+        XCTAssertEqual(pace.replacing(.hold(seconds: 3, afterStill: true)), .wait(milliseconds: 2000))
+    }
+
+    func testClaudeIsToldWhereItsPictureComesFromAndThatTypedTextOnScreenIsStillTheirs() {
+        XCTAssertTrue(PilotClaudeBrain.stillStands("beat this bot").contains("“beat this bot”"))
+        XCTAssertFalse(PilotClaudeBrain.typed.contains("on the screen"), "said only where it matters")
+    }
+}

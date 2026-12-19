@@ -644,20 +644,39 @@ final class PilotJev {
 
     // MARK: What was expected
 
-    enum Expected: Equatable { case so, notSo, interrupted }
+    /// `news`: something else came up on the screen first, such as a message or a new page.
+    enum Expected: Equatable { case so, notSo, interrupted, news(String) }
+
+    /// A wait at least this long is for something that comes by itself, not a check on what was just done.
+    static let longWait: Duration = .seconds(10)
 
     /// Whether the screen shows `what`, giving it up to `limit` to become so. It only asks again
     /// when the screen has changed.
-    func expects(_ what: String, within limit: Duration) async throws -> Expected {
+    ///
+    /// A long wait also ends when words come up that weren't on the screen as it began and Jev, having
+    /// seen them, still says no: Claude sees them. A moment told together with what Claude would do once
+    /// it came (“the light turns green, with the car moving”) can never show before Claude acts, and was
+    /// waited on for a minute after the moment had come and gone, and on into the next page (19 December 2026).
+    func expects(_ what: String, within limit: Duration, watchesNews: Bool = true) async throws -> Expected {
         let clock = ContinuousClock()
         let began = clock.now
         var asked: Int?, askedAt = began, idle = 0
+        let watch = watchesNews && limit >= Self.longWait ? PilotNewsWatch() : nil
+        defer { watch?.stop() }
+        // News is about the app the wait began in, not one the user went to meanwhile.
+        let app = desk.frontAppName()
         while true {
             try Task.checkCancellation()
             // In a long wait nothing would be interrupted by hearing the user out.
             if desk.mustRethink || (desk.hasNewWords && clock.now - began > .seconds(2)) { return .interrupted }
+            // Jev has seen the screen the news was read from, or a later one, and said no.
+            if let news = watch?.news, let asked, news.sequence <= asked, desk.frontAppName() == app {
+                desk.note("Something new showed while waiting: \(news.text)")
+                return .news(news.text)
+            }
             // Every window that's open, since what was asked may be about more than one.
             let view = try await desk.workspace()
+            watch?.look(at: view)
             if asked != view.sequence, let picture = await Self.encode(view) {
                 do {
                     let answers = try await client.ask(["expected": what], pictures: ["screen": picture.jpeg], ["shown": Self.shown, "coming": Self.coming]), yes = answers["shown"]?.yes ?? 0
@@ -1148,4 +1167,42 @@ final class PilotJev {
         context.strokeEllipse(in: CGRect(x: point.x - 18, y: CGFloat(image.height) - point.y - 18, width: 36, height: 36))
         return context.makeImage()
     }
+}
+
+/// Reads the screen through a long wait and keeps what has come up on it since the wait began.
+@MainActor
+final class PilotNewsWatch {
+    /// New words that make news.
+    let enough: Int
+    private var before: [String]?
+    private var reading: Task<Void, Never>?
+    private var readAt: ContinuousClock.Instant?
+    /// What's new, the screen it was read from, and how many new words it has.
+    private(set) var news: (text: String, sequence: Int, words: Int)?
+
+    init(enough: Int = PilotPace.newsWords) { self.enough = enough }
+
+    /// The screen as it is now: read, unless a reading is still going on or one was made a moment ago.
+    func look(at view: PilotFrame) {
+        let now = ContinuousClock.now
+        guard news == nil, reading == nil, readAt.map({ now - $0 >= PilotPace.readEvery }) ?? true else { return }
+        readAt = now
+        reading = Task { [weak self] in
+            let lines = await PilotAccessibility.recognizeText(in: view, maxResults: 300).map(\.label)
+            guard !Task.isCancelled, let self else { return }
+            self.reading = nil
+            self.read(lines, sequence: view.sequence)
+        }
+    }
+
+    /// The first reading is how it was; any after it may bring news.
+    func read(_ lines: [String], sequence: Int) {
+        guard let before else { self.before = lines; return }
+        let found = PilotPace.news(lines, since: before)
+        guard found.words >= enough else { return }
+        let text = found.lines.joined(separator: " / ")
+        news = (text.count > 200 ? String(text.prefix(199)) + "…" : text, sequence, found.words)
+    }
+
+    func stop() { reading?.cancel() }
 }

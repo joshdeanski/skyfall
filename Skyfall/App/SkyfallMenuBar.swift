@@ -60,7 +60,7 @@ final class SkyfallMenuBar: NSObject, NSMenuDelegate {
         let shortcut = settings.hotKey.displayString
 
         menu.addItem(header("Skyfall · \(status)"))
-        if !store.hasAnthropicKey {
+        if !store.hasAnthropicKey, settings.claudeAccess == .apiKey {
             menu.addItem(action("Add Your Anthropic Key…", symbol: "key.fill") { [weak self] in self?.store.openSettings(section: .general) })
         }
         menu.addItem(.separator())
@@ -124,6 +124,7 @@ final class SkyfallMenuBar: NSObject, NSMenuDelegate {
         let login = action("Open at Login") { LaunchAtLogin.set(!LaunchAtLogin.isOn) }
         login.state = LaunchAtLogin.isOn ? .on : .off
         menu.addItem(login)
+        menu.addItem(action("Check for Updates…", symbol: "arrow.down.circle") { SkyfallUpdates.check() })
         menu.addItem(action("About Skyfall") {
             NSApp.activate()
             NSApp.orderFrontStandardAboutPanel(nil)
