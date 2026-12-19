@@ -24,6 +24,8 @@ final class SkyfallSessionFixesTests: XCTestCase {
         XCTAssertEqual(PilotJev.use(order: 0.05, does: 0.02, line: 0, corrects: 0, aside: 0.05, toMe: 0.1, words: 9), .words)
         // A command about the text is still one, name or not.
         XCTAssertEqual(PilotJev.use(order: 0.9, does: 0.05, line: 0.1, corrects: 0.1, aside: 0.05, named: true, words: 4), .edit)
+        // Named and saying what to write: Claude does it, not the quick writer.
+        XCTAssertEqual(PilotJev.use(order: 0.52, does: 0.2, line: 0, corrects: 0.03, aside: 0.03, about: 0.88, hands: 0.95, toMe: 0.82, named: true, words: 24), .request)
     }
 
     func testDictationStaysDictation() {

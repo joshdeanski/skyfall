@@ -416,6 +416,13 @@ final class PilotController {
             moment.place = self.inFront
             moment.names = self.voice.ownNames
             moment.apps = NSWorkspace.shared.runningApplications.filter { $0.activationPolicy == .regular }.compactMap(\.localizedName)
+            if other != nil {
+                // Skyfall's own Settings count too: that's where "Look and logs" was said.
+                let bounds = self.overlay.displayBounds.isEmpty ? CGDisplayBounds(CGMainDisplayID()) : self.overlay.displayBounds
+                let scene = await PilotAccessibility.scan(displayBounds: bounds, budget: 0.12, excludingPID: nil)
+                var seen = Set<String>()
+                moment.onScreen = scene.elements.map(\.label).filter { (2...40).contains($0.count) && seen.insert($0.lowercased()).inserted }
+            }
             moment.message = self.overlay.bubble?.text
             if self.phase == .awaitingReply { moment.question = self.thread.question } else if !self.isRunning {
                 moment.field = await self.fieldForWords()

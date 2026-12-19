@@ -766,6 +766,9 @@ final class PilotJev {
         // Said to Skyfall itself, by name or plainly: "Can you hear me?", "Is this app Claude?". Typed,
         // both of those went into the box that had the keyboard (18 December 2026).
         if named || toMe >= yes, order < 0.5 { return .request }
+        // Named, and telling it what to write rather than being the words: "Hey Skyfall, put this into the
+        // prompt: why did …" went to the quick writer, which typed the instruction in too (19 December 2026).
+        if named, about >= yes { return .request }
         // "No, I said Tuesday" looks like text on its own.
         if corrects >= yes, order >= 0.2, does < 0.5 { return .edit }
         // A whole sentence about typing is more often something they are writing.
@@ -821,6 +824,10 @@ final class PilotJev {
         var job: [String] = []
         /// The app in front and its window's title.
         var place = ""
+        /// Words on the controls in the window in front, looked up only when the two engines disagree.
+        /// "Look and logs", a tab in front of them, was taken as Parakeet's "Look and lock" (19 December
+        /// 2026); with the tab names to go by, Jev chose right at 0.96.
+        var onScreen: [String] = []
         /// The window in front, when only looking can tell whether `field` is being written in.
         var window: PilotFrame?
         /// Pilot's own message, while it's on screen.
@@ -863,8 +870,9 @@ final class PilotJev {
             if !moment.place.isEmpty { state["where"] = moment.place }
             if !moment.names.isEmpty { state["names_they_use"] = Array(moment.names.prefix(40)) }
             if !moment.apps.isEmpty { state["apps_open"] = Array(moment.apps.prefix(20)) }
+            if !moment.onScreen.isEmpty { state["words_on_screen"] = Array(moment.onScreen.prefix(60)) }
             // On 17 pairs from the logs and made up, 16 right, and surer than when asked what's "more likely".
-            questions["which"] = ["type": "choice", "instructions": "Two speech engines heard the same short sound and wrote it differently. One of them has it right. Which one is something a person would say to the assistant that works their Mac, or write, given `where` they are\(moment.names.isEmpty ? "" : ", the names in `names_they_use`")\(moment.apps.isEmpty ? "" : ", the apps in `apps_open`, whose names are easily misheard,") and `text_before_cursor`?",
+            questions["which"] = ["type": "choice", "instructions": "Two speech engines heard the same short sound and wrote it differently. One of them has it right. Which one is something a person would say to the assistant that works their Mac, or write, given `where` they are\(moment.names.isEmpty ? "" : ", the names in `names_they_use`")\(moment.apps.isEmpty ? "" : ", the apps in `apps_open`, whose names are easily misheard,")\(moment.onScreen.isEmpty ? "" : ", the words on screen in `words_on_screen`, which they may be naming,") and `text_before_cursor`?",
                                   "criteria": ["first": "“\(said)”: it makes sense", "second": "“\(other)”: it makes sense"]]
         }
         let answers = try await client.ask(state, pictures: pictures, questions)
