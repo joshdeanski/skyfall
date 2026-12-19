@@ -137,11 +137,6 @@ struct PilotOverlayView: View {
         TimelineView(.animation(minimumInterval: 1.0 / 60.0, paused: !model.needsAnimation)) { timeline in
             let now = timeline.date
             ZStack(alignment: .topLeading) {
-                if model.showsEdgeGlow {
-                    PilotEdgeGlow(time: now.timeIntervalSinceReferenceDate, thinking: model.isThinking, reduceMotion: reduceMotion)
-                        .opacity(model.isActive ? 1 : 0)
-                }
-
                 Canvas { context, _ in
                     if model.showsCursorEffects { drawTrail(&context, now: now) }
                     drawRipples(&context, now: now)
@@ -368,41 +363,6 @@ struct PilotOverlayView: View {
             if i == 0 { path.move(to: point) } else { path.addLine(to: point) }
         }
         return path
-    }
-}
-
-/// A soft gradient glow around the screen edges while the pilot is in control.
-struct PilotEdgeGlow: View {
-    var time: Double
-    var thinking: Bool
-    var reduceMotion: Bool
-
-    var body: some View {
-        let phase = reduceMotion ? 0 : time * (thinking ? 0.9 : 0.35)
-        let angle = Angle(radians: phase)
-        GeometryReader { geo in
-            let gradient = AngularGradient(
-                colors: [
-                    Color(red: 0.36, green: 0.62, blue: 1.0),
-                    Color(red: 0.55, green: 0.86, blue: 1.0),
-                    Color(red: 0.62, green: 0.52, blue: 1.0),
-                    Color(red: 0.36, green: 0.62, blue: 1.0)
-                ],
-                center: .center,
-                angle: angle
-            )
-            ZStack {
-                RoundedRectangle(cornerRadius: 14, style: .continuous)
-                    .strokeBorder(gradient, lineWidth: 3)
-                    .blur(radius: 14)
-                    .opacity(thinking ? 0.9 : 0.65)
-                RoundedRectangle(cornerRadius: 14, style: .continuous)
-                    .strokeBorder(gradient, lineWidth: 1.4)
-                    .blur(radius: 2)
-                    .opacity(0.55)
-            }
-            .frame(width: geo.size.width, height: geo.size.height)
-        }
     }
 }
 

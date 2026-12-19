@@ -18,7 +18,7 @@ enum PilotPointerSpeed: String, Codable, CaseIterable, Identifiable, Sendable {
     var pointsPerSecond: Double {
         switch self {
         case .relaxed: 1300
-        case .normal: 2600
+        case .normal: 3200
         case .fast: 5200
         case .instant: 0
         }

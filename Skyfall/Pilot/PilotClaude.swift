@@ -9,6 +9,11 @@ final class PilotJobMemory {
     fileprivate(set) var messages: [APIMessage] = []
     /// What the user asked for in this job.
     fileprivate(set) var asked: [String] = []
+    /// The request being worked on now. In a job that goes on, a new request starts it afresh; an answer
+    /// to Claude's question, or words added while it works, join it. The finish checks go by this: by the
+    /// whole job, "click the General tab" was turned down for not showing the API credits asked about
+    /// three requests before (19 December 2026).
+    fileprivate(set) var current: [String] = []
     /// How many earlier requests Claude knows about.
     fileprivate var known = 0
     fileprivate var app = ""
@@ -408,10 +413,19 @@ final class PilotClaudeBrain: PilotBrain {
             parts += ["App in front: \(desk.inFront)."] + news + (memory.pace.walksThrough ? [Self.walkThrough] : []) + (memory.pace.goal != nil ? [Self.keepAtIt] : [])
                 + [(answer == nil ? "The user says: " : "The user answers: ") + (answer ?? task) + heard]
             memory.asked.append(answer ?? task)
+            if let answer {
+                memory.current.append(answer)
+            } else {
+                memory.current = [task]
+                memory.doneDoubted = false
+                memory.drew = false
+                memory.acted = false
+            }
         } else {
             parts = (history.isEmpty ? [] : ["Earlier in this session:\n" + history.suffix(8).joined(separator: "\n")])
                 + [desk.surroundings()] + news + ["The user says: " + task + heard]
             memory.asked = [task]
+            memory.current = [task]
             memory.doneDoubted = false
             memory.drew = false
             memory.acted = false
@@ -546,7 +560,7 @@ final class PilotClaudeBrain: PilotBrain {
                     if let finishedIf, let jev, !doubted, !memory.pace.keepsGoing {
                         let started = clock.now
                         defer { acting += clock.now - started }
-                        let request = memory.asked.joined(separator: " / ")
+                        let request = memory.current.joined(separator: " / ")
                         async let whole = (try? await jev.coversAll(finishedIf, of: request)) ?? 1
                         do {
                             switch try await jev.expects(finishedIf, within: Self.patienceAtTheEnd) {
@@ -651,7 +665,7 @@ final class PilotClaudeBrain: PilotBrain {
                     if !doubted, !asExpected, !onlyPlaced, let shows, ran > 0, let jev {
                         let started = clock.now
                         defer { acting += clock.now - started }
-                        let request = memory.asked.joined(separator: " / ")
+                        let request = memory.current.joined(separator: " / ")
                         async let whole = (try? await jev.coversAll(shows, of: request)) ?? 1
                         do {
                             switch try await jev.expects(shows, within: Self.patienceAtTheEnd) {
@@ -942,6 +956,7 @@ final class PilotClaudeBrain: PilotBrain {
             if !new.isEmpty {
                 let words = new.joined(separator: " / ")
                 memory.asked.append(words)
+                memory.current.append(words)
                 memory.messages.append(APIMessage(role: .user, text: changesThings ? "The user just said: \(words)"
                     : "While you worked, the user added: \(words)\nKeep going with what you're doing, and work this in when it fits."))
             }
@@ -1009,7 +1024,7 @@ final class PilotClaudeBrain: PilotBrain {
     /// done is turned down once too.
     private func notAllDone(_ message: String, unseen: Bool) async throws -> String? {
         guard let jev, memory.acted, !memory.doneDoubted, !memory.drew, !message.hasSuffix("?"), !desk.hasNewWords else { return nil }
-        let request = memory.asked.joined(separator: " / ")
+        let request = memory.current.joined(separator: " / ")
         do {
             if unseen {
                 let yes = try await jev.allDone(request, reply: message)

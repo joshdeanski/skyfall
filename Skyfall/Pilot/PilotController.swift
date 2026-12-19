@@ -65,6 +65,8 @@ final class PilotController {
     @ObservationIgnored private let workspace = PilotWorkspaceActions()
     @ObservationIgnored private lazy var executor = PilotExecutor(input: input, presenter: self, system: workspace)
     @ObservationIgnored private var overlayWindow: PilotOverlayWindow?
+    /// The glow around the screen, in its own window; it follows the overlay's state by itself.
+    @ObservationIgnored private lazy var glow = PilotGlow(model: overlay)
     /// The number the next drawing gets.
     @ObservationIgnored private var nextDrawingNumber = 1
     /// The drawing the clear button is showing for.
@@ -751,6 +753,7 @@ final class PilotController {
     }
 
     private func showOverlayWindow(on bounds: CGRect) {
+        _ = glow
         let frame = PilotGeometry.appKitRect(fromGlobal: bounds)
         if overlayWindow == nil {
             let window = PilotOverlayWindow(frame: frame)

@@ -12,7 +12,7 @@ final class PilotInput {
     nonisolated static let eventTag: Int64 = 0x4C_55_4D_45_4E // "LUMEN"
 
     /// Pointer speed in points per second; `0` means jump instantly.
-    var pointerSpeed: Double = 2600
+    var pointerSpeed: Double = 3200
     /// Called with every pointer position the pilot moves through, so the overlay can draw its cursor.
     var onPointerMoved: ((CGPoint) -> Void)?
     /// Called after each click with the click location.
@@ -72,8 +72,8 @@ final class PilotInput {
             step(to: point, dragging: button)
             return
         }
-        // Long moves take a little longer but never drag on: 70–380 ms.
-        let duration = min(max(distance / pointerSpeed, 0.07), 0.38)
+        // Long moves take a little longer but never drag on: 70–320 ms.
+        let duration = min(max(distance / pointerSpeed, 0.07), 0.32)
         try await glide(from: start, to: point, duration: duration, dragging: button)
     }
 

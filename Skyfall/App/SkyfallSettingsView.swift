@@ -227,15 +227,14 @@ private struct GeneralSettings: View {
                 }
                 .padding(.vertical, 4)
                 ShortcutRecorderRow()
-                HStack {
+                Toggle("Open at login", isOn: $launchAtLogin)
+                    .onChange(of: launchAtLogin) { _, on in LaunchAtLogin.set(on) }
+                LabeledContent("Try it now") {
                     Button {
                         controller.present()
                     } label: {
                         Label("Show Skyfall", systemImage: "cursorarrow.rays")
                     }
-                    Spacer()
-                    Toggle("Open at login", isOn: $launchAtLogin)
-                        .onChange(of: launchAtLogin) { _, on in LaunchAtLogin.set(on) }
                 }
             }
 
