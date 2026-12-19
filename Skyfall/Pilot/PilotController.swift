@@ -179,6 +179,9 @@ final class PilotController {
         takeover.onSignal = { [weak self] signal in
             self?.handle(signal)
         }
+        PilotSystemCursor.onShownBySomethingElse = { [weak self] app in
+            self?.sessionLog?.write("Your pointer had come back by itself (\(app) in front); hidden again.")
+        }
         applySettings()
         prepareLog()
     }
@@ -395,9 +398,6 @@ final class PilotController {
 
     private func applySettings() {
         overlay.showsCursorEffects = settings.cursorEffects
-        overlay.showsOwnCursor = settings.ownCursor
-        if !settings.ownCursor { input.returnPointer() }
-        input.usesOwnCursor = settings.ownCursor
         overlay.showsEdgeGlow = settings.edgeGlow
         // Pointer speed isn't a choice any more: Normal, quick enough to follow.
         input.pointerSpeed = PilotPointerSpeed.normal.pointsPerSecond
@@ -1173,7 +1173,7 @@ final class PilotController {
             "Brain: \(brainDescription())",
             "Display: \(Int(bounds.width))×\(Int(bounds.height)) pt · pointer \(settings.pointerSpeed.title) · safety pauses \(settings.safetyPauses ? "on (\(Int(settings.confirmationSeconds)) s)" : "off")",
             "Permissions: screen recording \(PilotScreenCapture.hasPermission() ? "yes" : "NO") · accessibility \(PilotInput.isTrusted() ? "yes" : "NO")",
-            "Settings: own cursor \(settings.ownCursor ? "on" : "off") · listening \(settings.listening.title(shortcut: settings.hotKey.displayString).lowercased()) · language \(settings.language.isEmpty ? "auto" : settings.language) · Parakeet \(ParakeetModelStore.shared.isInstalled ? "installed" : "not installed")"
+            "Settings: listening \(settings.listening.title(shortcut: settings.hotKey.displayString).lowercased()) · language \(settings.language.isEmpty ? "auto" : settings.language) · Parakeet \(ParakeetModelStore.shared.isInstalled ? "installed" : "not installed")"
         ])
         recorder = sessionLog.map(PilotSessionRecorder.init)
         Task.detached(priority: .utility) { PilotSessionLog.removeOldDetails() }
@@ -1338,6 +1338,10 @@ final class PilotController {
     /// `cause`: what stopped it, for the log.
     func stop(reason: String = "Stopped", cause: String = "the stop button") {
         guard runTask != nil || phase == .confirming else { return }
+        // The mouse first: the user is reaching for it, and everything else can wait a moment.
+        input.releaseAll()
+        returnPointerNow()
+        overlay.cursor = nil
         recorder?.end("STOPPED by \(cause)")
         noteStopped("the user stopped it")
         // What it found out before being stopped is kept, in the background.
@@ -1348,12 +1352,9 @@ final class PilotController {
         runTask?.cancel()
         endingRun = runTask
         runTask = nil
-        input.releaseAll()
-        returnPointerNow()
         resolveCountdown(false)
         overlay.isThinking = false
         overlay.isActive = false
-        overlay.cursor = nil
         phase = .paused
         status = reason
         if !reason.isEmpty { appendLog("— \(reason)") }
@@ -1368,8 +1369,8 @@ final class PilotController {
             // Before it has done anything, it only thinks or talks, and the mouse is still theirs: moving
             // it stopped "can you hear me?" before the answer came (19 December 2026).
             guard !runActions.isEmpty || phase == .acting || phase == .confirming else { return }
-            sessionLog?.write("User moved the mouse: stopping.")
             stop(reason: "You took over", cause: "you moving the mouse")
+            sessionLog?.write("User moved the mouse: stopped.")
         case .escape:
             guard isDictating, !isRunning, phase != .confirming else { return }
             endDictation("Esc")
@@ -2478,7 +2479,7 @@ extension PilotController: PilotDesk {
     }
 
     func aim(at point: CGPoint) {
-        guard settings.ownCursor, isRunning, aiming == nil else { return }
+        guard isRunning, aiming == nil else { return }
         if overlay.cursor == nil { input.resetCursor() }
         aiming = Task { [weak self] in try? await self?.input.move(to: point) }
     }

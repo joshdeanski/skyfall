@@ -73,7 +73,6 @@ struct PilotSettings: Codable, Equatable, Sendable {
     /// Names, addresses and other words the user says that speech engines get wrong, with commas between.
     var names = ""
     var listOfNames: [String] { names.split { $0 == "," || $0.isNewline }.map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty } }
-    var ownCursor = true
     var cursorEffects = false
     var edgeGlow = false
     /// The pill and its reply card stay on screen but are left out of screenshots and screen
@@ -115,7 +114,6 @@ struct PilotSettings: Codable, Equatable, Sendable {
         typeOnly = (try? c.decode(Bool.self, forKey: .typeOnly)) ?? defaults.typeOnly
         language = (try? c.decode(String.self, forKey: .language)) ?? defaults.language
         names = (try? c.decode(String.self, forKey: .names)) ?? defaults.names
-        ownCursor = (try? c.decode(Bool.self, forKey: .ownCursor)) ?? defaults.ownCursor
         cursorEffects = (try? c.decode(Bool.self, forKey: .cursorEffects)) ?? defaults.cursorEffects
         edgeGlow = (try? c.decode(Bool.self, forKey: .edgeGlow)) ?? defaults.edgeGlow
         hideFromCaptures = (try? c.decode(Bool.self, forKey: .hideFromCaptures)) ?? defaults.hideFromCaptures

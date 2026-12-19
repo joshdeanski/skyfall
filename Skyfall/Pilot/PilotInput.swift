@@ -38,10 +38,9 @@ final class PilotInput {
         return AXIsProcessTrustedWithOptions(options)
     }
 
-    /// When on, Pilot glides its own on-screen cursor and the user's pointer is hidden from the
-    /// start of a job to its end. macOS has only one pointer, and menus, web pages and drags all
-    /// follow it, so Pilot keeps it wherever it is working and puts it back where the user left it.
-    var usesOwnCursor = true
+    /// Pilot glides its own on-screen cursor and the user's pointer is hidden from the start of a
+    /// job to its end. macOS has only one pointer, and menus, web pages and drags all follow it,
+    /// so Pilot keeps it wherever it is working and puts it back where the user left it.
     private var virtualLocation: CGPoint?
     /// Where the user left their pointer, for as long as it's hidden.
     private(set) var pointerLeftAt: CGPoint?
@@ -52,7 +51,7 @@ final class PilotInput {
     }
 
     var currentLocation: CGPoint {
-        usesOwnCursor ? (virtualLocation ?? realLocation) : realLocation
+        virtualLocation ?? realLocation
     }
 
     /// Starts Pilot's cursor where your pointer is.
@@ -63,8 +62,8 @@ final class PilotInput {
 
     // MARK: Pointer
 
-    /// Glides the cursor to `point` with an ease-out curve. In own-cursor mode only Pilot's cursor
-    /// moves (plus drag events to the target app); otherwise the real pointer moves.
+    /// Glides the cursor to `point` with an ease-out curve. Only Pilot's cursor moves (plus drag
+    /// events to the target app); the real pointer stays hidden where it is.
     func move(to point: CGPoint, dragging button: CGMouseButton? = nil) async throws {
         let start = currentLocation
         let distance = hypot(point.x - start.x, point.y - start.y)
@@ -95,13 +94,9 @@ final class PilotInput {
     }
 
     private func step(to point: CGPoint, dragging button: CGMouseButton?) {
-        if usesOwnCursor {
-            virtualLocation = point
-            // Only drags need real events while moving; plain moves are just Pilot's cursor.
-            if button != nil { postMove(to: point, dragging: button) }
-        } else {
-            postMove(to: point, dragging: button)
-        }
+        virtualLocation = point
+        // Only drags need real events while moving; plain moves are just Pilot's cursor.
+        if button != nil { postMove(to: point, dragging: button) }
         onPointerMoved?(point)
     }
 
@@ -121,33 +116,43 @@ final class PilotInput {
 
     /// Hides the user's pointer and remembers where it was. Does nothing if it's hidden already.
     func hidePointer() {
-        guard usesOwnCursor, pointerLeftAt == nil else { return }
+        guard pointerLeftAt == nil else { return }
         pointerLeftAt = realLocation
         PilotSystemCursor.hide()
     }
 
     /// Brings the (hidden) pointer to `point`, with a moment to hover, which web pages and menus need.
     private func bringPointer(to point: CGPoint) async {
-        guard usesOwnCursor else { return }
         hidePointer()
         postMove(to: point, dragging: nil)
         try? await Task.sleep(for: .milliseconds(25))
     }
 
     /// Puts the pointer back where the user left it, still hidden, so that a click of theirs lands
-    /// where they expect. Warping doesn't create a mouse event, so it never looks like the user.
+    /// where they expect.
+    ///
+    /// It's moved with one of Pilot's own (tagged) events, not warped: after a warp macOS holds back
+    /// the real mouse for a quarter of a second, and taking over felt like the mouse stalling
+    /// before it moved smoothly again. Pilot's event source holds nothing back.
     func putPointerBack() {
-        guard let pointerLeftAt else { return }
-        CGWarpMouseCursorPosition(pointerLeftAt)
-        CGAssociateMouseAndMouseCursorPosition(1)
+        guard let pointerLeftAt, Self.distance(realLocation, pointerLeftAt) >= 1 else { return }
+        postMove(to: pointerLeftAt, dragging: nil)
+        // The move goes through the event queue: wait the few milliseconds it takes to land, so the
+        // pointer is never shown for a moment where Pilot left it. (Near enough: the user's own hand
+        // may already be moving it on.)
+        for _ in 0..<12 where Self.distance(realLocation, pointerLeftAt) > 24 {
+            usleep(1_500)
+        }
     }
+
+    private static func distance(_ a: CGPoint, _ b: CGPoint) -> CGFloat { hypot(a.x - b.x, a.y - b.y) }
 
     /// Gives the pointer back: where the user left it, and visible.
     func returnPointer() {
         guard pointerLeftAt != nil else { return }
         putPointerBack()
         pointerLeftAt = nil
-        PilotSystemCursor.show()
+        PilotSystemCursor.showAll()
     }
 
     /// Hovers at `point` (menus, video controls).
@@ -679,17 +684,32 @@ struct PilotKeyCombo: Equatable {
 /// macOS only lets the frontmost app hide the pointer, unless the window server is told this app
 /// may do it from the background. That switch isn't public API, so it's looked up at run time and
 /// skipped (the pointer just stays visible for that instant) if it's not there.
+///
+/// Other apps can bring the pointer back while it's hidden: it showed on top of Pilot's own cursor
+/// when Pilot paused between steps (19 December 2026). So while it's meant to be hidden, it's
+/// looked at ten times a second, and whenever another app comes to the front, and hidden again.
 enum PilotSystemCursor {
     private typealias ConnectionFunction = @convention(c) () -> Int32
     private typealias SetPropertyFunction = @convention(c) (Int32, Int32, CFString, CFTypeRef) -> Int32
+    private typealias VisibleFunction = @convention(c) () -> Int32
     nonisolated(unsafe) private static var prepared = false
     nonisolated(unsafe) private static var hiddenCount = 0
+    nonisolated(unsafe) private static var keeper: Timer?
+    nonisolated(unsafe) private static var appObserver: NSObjectProtocol?
+    /// How often it has been hidden again since it was first hidden. Something that shows it over
+    /// and over isn't fought for ever.
+    nonisolated(unsafe) private static var hiddenAgain = 0
+    /// `CGCursorIsVisible`, deprecated but still answering. Looked up at run time.
+    nonisolated(unsafe) private static var isVisible: VisibleFunction?
+    /// Told when the pointer had come back by itself and was hidden again, with the app in front.
+    nonisolated(unsafe) static var onShownBySomethingElse: (@MainActor (String) -> Void)?
 
     private static func allowBackgroundHiding() {
         guard !prepared else { return }
         prepared = true
-        guard let handle = dlopen(nil, RTLD_NOW),
-              let connectionSymbol = dlsym(handle, "_CGSDefaultConnection"),
+        guard let handle = dlopen(nil, RTLD_NOW) else { return }
+        isVisible = dlsym(handle, "CGCursorIsVisible").map { unsafeBitCast($0, to: VisibleFunction.self) }
+        guard let connectionSymbol = dlsym(handle, "_CGSDefaultConnection"),
               let setSymbol = dlsym(handle, "CGSSetConnectionProperty") else { return }
         let connection = unsafeBitCast(connectionSymbol, to: ConnectionFunction.self)()
         let setProperty = unsafeBitCast(setSymbol, to: SetPropertyFunction.self)
@@ -701,6 +721,7 @@ enum PilotSystemCursor {
         allowBackgroundHiding()
         hiddenCount += 1
         CGDisplayHideCursor(CGMainDisplayID())
+        if hiddenCount == 1 { startKeeping() }
     }
 
     @MainActor
@@ -708,11 +729,62 @@ enum PilotSystemCursor {
         guard hiddenCount > 0 else { return }
         hiddenCount -= 1
         CGDisplayShowCursor(CGMainDisplayID())
+        if hiddenCount == 0 { stopKeeping() }
     }
 
     /// Makes sure the pointer is visible (e.g. when Pilot stops mid-action).
     @MainActor
     static func showAll() {
         while hiddenCount > 0 { show() }
+    }
+
+    // MARK: Keeping it hidden
+
+    @MainActor
+    private static func startKeeping() {
+        guard keeper == nil else { return }
+        hiddenAgain = 0
+        let timer = Timer(timeInterval: 0.1, repeats: true) { _ in
+            MainActor.assumeIsolated { hideAgainIfShown() }
+        }
+        // Common modes: also while a menu is open or something is being dragged.
+        RunLoop.main.add(timer, forMode: .common)
+        keeper = timer
+        appObserver = NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.didActivateApplicationNotification, object: nil, queue: .main) { _ in
+            MainActor.assumeIsolated { hideAgainIfShown() }
+        }
+    }
+
+    @MainActor
+    private static func stopKeeping() {
+        keeper?.invalidate()
+        keeper = nil
+        if let appObserver { NSWorkspace.shared.notificationCenter.removeObserver(appObserver) }
+        appObserver = nil
+    }
+
+    /// Hides the pointer again if something showed it. Never shows it, not even for an instant:
+    /// each hide here is counted, and `showAll` undoes them all.
+    @MainActor
+    static func hideAgainIfShown() {
+        guard hiddenCount > 0 else { return }
+        let display = CGMainDisplayID()
+        guard let isVisible else {
+            // Nothing to ask: hide once more and take it back, which leaves the count as it was.
+            CGDisplayHideCursor(display)
+            CGDisplayShowCursor(display)
+            return
+        }
+        guard isVisible() != 0, hiddenAgain < 20 else { return }
+        hiddenAgain += 1
+        hiddenCount += 1
+        CGDisplayHideCursor(display)
+        // Hiding again wasn't enough: the window server only hides on the way from none to one.
+        // It's on screen already, so showing first changes nothing the user can see.
+        if isVisible() != 0 {
+            CGDisplayShowCursor(display)
+            CGDisplayHideCursor(display)
+        }
+        onShownBySomethingElse?(NSWorkspace.shared.frontmostApplication?.localizedName ?? "another app")
     }
 }

@@ -102,9 +102,9 @@ enum SettingsSection: String, CaseIterable, Identifiable, Sendable {
     }
     var symbol: String {
         switch self {
-        case .general: "gearshape"
+        case .general: "gearshape.fill"
         case .pilot: "waveform"
-        case .voice: "speaker.wave.2"
+        case .voice: "speaker.wave.2.fill"
         case .look: "sparkles"
         }
     }

@@ -96,7 +96,6 @@ final class SkyfallMenuBar: NSObject, NSMenuDelegate {
         }))
         menu.addItem(submenu("Options", symbol: "slider.horizontal.3", [
             toggle("Pause Before Sending, Deleting or Paying", \.safetyPauses),
-            toggle("Use Skyfall's Own Cursor", \.ownCursor),
             toggle("Speak Replies Out Loud", \.speakReplies),
             .separator(),
             toggle("Highlight the Pointer and Its Trail", \.cursorEffects),

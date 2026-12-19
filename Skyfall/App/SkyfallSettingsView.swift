@@ -3,29 +3,54 @@ import AVFoundation
 import Speech
 import SwiftUI
 
-/// Skyfall's Settings window: a sidebar of sections on the left, and a grouped form for the one
-/// chosen on the right, the way System Settings is laid out.
+/// Skyfall's Settings window, laid out the way System Settings is: a sidebar of sections with
+/// coloured icons on the left, and on the right the chosen section's form under the window's own
+/// toolbar, which has the section's name and back and forward buttons.
+///
+/// It's a plain `NavigationSplitView`, so macOS places the window's close, minimise and zoom
+/// buttons itself. (They used to be moved by hand to fit a toolbar-less window, and jumped back
+/// and forth while the window was resized.)
 struct SkyfallSettingsView: View {
-    /// Wide enough for "Listening & Behaviour" in full.
-    static let sidebarWidth: CGFloat = 232
+    /// The sidebar's width, which can't be dragged: the width the user chose on 19 December 2026.
+    static let sidebarWidth: CGFloat = 239
     @Bindable var model: SettingsModel
 
     var body: some View {
-        // A sidebar of fixed width: it doesn't drag.
-        HStack(spacing: 0) {
+        NavigationSplitView {
             SettingsSidebar(model: model)
-                .frame(width: Self.sidebarWidth)
-                .frame(maxHeight: .infinity)
-            Divider()
+                // A sidebar of fixed width that can't be hidden: there are only four sections.
+                .navigationSplitViewColumnWidth(min: Self.sidebarWidth, ideal: Self.sidebarWidth, max: Self.sidebarWidth)
+                .toolbar(removing: .sidebarToggle)
+                .background(SidebarWidthLock(width: Self.sidebarWidth))
+        } detail: {
             detail
-                .frame(minWidth: 540, maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-                .background(Color(nsColor: .windowBackgroundColor))
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                .navigationTitle(model.section.title)
+                .toolbar {
+                    ToolbarItemGroup(placement: .navigation) {
+                        Button {
+                            model.goBack()
+                        } label: {
+                            Label("Back", systemImage: "chevron.left")
+                        }
+                        .help("Back")
+                        .disabled(!model.canGoBack)
+                        .keyboardShortcut("[", modifiers: .command)
+
+                        Button {
+                            model.goForward()
+                        } label: {
+                            Label("Forward", systemImage: "chevron.right")
+                        }
+                        .help("Forward")
+                        .disabled(!model.canGoForward)
+                        .keyboardShortcut("]", modifiers: .command)
+                    }
+                }
         }
-        .ignoresSafeArea(.container, edges: .top)
-        // macOS 26 blurs the top of each pane's scroll view under the title bar; Settings has nothing there.
-        .scrollEdgeEffectHidden(true, for: .top)
-        .background(SettingsWindowConfigurator())
-        .frame(minWidth: SettingsWindowController.minimumSize.width, minHeight: SettingsWindowController.minimumSize.height)
+        .navigationSplitViewStyle(.balanced)
+        .frame(width: SettingsWindowController.width)
+        .frame(minHeight: SettingsWindowController.minimumSize.height, maxHeight: .infinity)
     }
 
     @ViewBuilder
@@ -43,76 +68,36 @@ struct SkyfallSettingsView: View {
 
 private struct SettingsSidebar: View {
     @Bindable var model: SettingsModel
-    @State private var hovered: SettingsSection?
 
     var body: some View {
-        VStack(spacing: 0) {
-            ScrollView {
-                VStack(spacing: 1) {
-                    ForEach(SettingsSection.allCases) { row($0) }
+        List(selection: selection) {
+            ForEach(SettingsSection.allCases) { section in
+                Label {
+                    Text(section.title)
+                        .lineLimit(1)
+                } icon: {
+                    SettingsIconTile(section: section)
                 }
-                .padding(.horizontal, 12)
-                // Clear of the window's close, minimise and zoom buttons, which sit in the sidebar.
-                .padding(.top, 52)
-                .padding(.bottom, 16)
-                .frame(maxWidth: .infinity, alignment: .leading)
+                .tag(section)
+                .accessibilityLabel(section.title)
             }
-            .scrollIndicators(.hidden)
-
+        }
+        .listStyle(.sidebar)
+        .safeAreaInset(edge: .bottom, spacing: 0) {
             HStack {
                 Text("Skyfall \(appVersion)")
                     .font(.system(size: 11, weight: .medium))
                     .foregroundStyle(.tertiary)
                 Spacer()
             }
-            .padding(.horizontal, 16)
+            .padding(.horizontal, 18)
             .padding(.bottom, 12)
         }
-        .background(SidebarMaterial().ignoresSafeArea())
     }
 
-    private func row(_ section: SettingsSection) -> some View {
-        let selected = model.section == section
-        let isHovered = hovered == section
-        return Button {
-            model.section = section
-        } label: {
-            HStack(spacing: 9) {
-                icon(section, selected: selected)
-                    .frame(width: 22)
-                Text(section.title)
-                    .font(.system(size: 13.5, weight: selected ? .semibold : .medium))
-                    .foregroundStyle(Color.primary.opacity(selected ? 1 : 0.82))
-                    .lineLimit(1)
-                Spacer(minLength: 0)
-            }
-            .padding(.horizontal, 9)
-            .frame(height: 34)
-            .contentShape(RoundedRectangle(cornerRadius: 11, style: .continuous))
-            .background {
-                if isHovered && !selected {
-                    RoundedRectangle(cornerRadius: 11, style: .continuous).fill(Color.primary.opacity(0.05))
-                }
-            }
-        }
-        .buttonStyle(.plain)
-        .glassEffect(selected ? .regular : .identity, in: RoundedRectangle(cornerRadius: 11, style: .continuous))
-        .onHover { inside in
-            hovered = inside ? section : (hovered == section ? nil : hovered)
-        }
-        .animation(.easeOut(duration: 0.12), value: isHovered)
-        .accessibilityLabel(section.title)
-        .accessibilityAddTraits(selected ? [.isSelected] : [])
-    }
-
-    /// Every section shows one of Apple's own SF Symbols, the same size and weight.
-    private func icon(_ section: SettingsSection, selected: Bool) -> some View {
-        Image(systemName: section.symbol)
-            .font(.system(size: 13, weight: .medium))
-            .symbolRenderingMode(.hierarchical)
-            .foregroundStyle(Color.primary.opacity(selected ? 0.85 : 0.5))
-            .frame(width: 20, height: 20)
-            .accessibilityHidden(true)
+    /// Picking a row goes through the model, so it's remembered for Back and Forward.
+    private var selection: Binding<SettingsSection?> {
+        Binding(get: { model.section }, set: { if let section = $0 { model.open(section) } })
     }
 
     private var appVersion: String {
@@ -120,81 +105,153 @@ private struct SettingsSidebar: View {
     }
 }
 
-/// The sidebar's see-through backing, macOS's own sidebar material.
-private struct SidebarMaterial: NSViewRepresentable {
-    func makeNSView(context: Context) -> NSVisualEffectView {
-        let view = NSVisualEffectView()
-        view.material = .sidebar
-        view.blendingMode = .behindWindow
-        view.state = .followsWindowActiveState
-        return view
-    }
+/// Holds the sidebar at one width, with nothing to drag. SwiftUI's own minimum and maximum widths
+/// still let the divider be dragged and the sidebar collapsed, and SwiftUI puts its own limits back
+/// on the AppKit split view underneath whenever it updates. So that split view is made a
+/// split view with fixed dividers (no resize pointer, and clicks and drags on it do nothing), and it's
+/// watched: should the sidebar end up any other width, it's put back at once.
+private struct SidebarWidthLock: NSViewRepresentable {
+    var width: CGFloat
 
-    func updateNSView(_ nsView: NSVisualEffectView, context: Context) {}
-}
-
-// MARK: - Window chrome
-
-/// Gives the window a hidden title and a full-height sidebar, and keeps its buttons where the
-/// sidebar expects them, as AppKit puts them back each time the window resizes.
-private struct SettingsWindowConfigurator: NSViewRepresentable {
-    final class ProbeView: NSView {
-        private var observers: [NSObjectProtocol] = []
+    final class Probe: NSView {
+        var width: CGFloat = 0
+        private weak var split: NSSplitView?
+        private var observer: NSObjectProtocol?
+        private var locking = false
 
         override func hitTest(_ point: NSPoint) -> NSView? { nil }
 
         override func viewDidMoveToWindow() {
             super.viewDidMoveToWindow()
-            configure()
-            DispatchQueue.main.async { [weak self] in self?.configure() }
+            if window == nil { stopWatching(); return }
+            lock()
+            DispatchQueue.main.async { [weak self] in self?.lock() }
         }
 
-        override func viewWillMove(toWindow newWindow: NSWindow?) {
-            super.viewWillMove(toWindow: newWindow)
-            if newWindow == nil {
-                observers.forEach { NotificationCenter.default.removeObserver($0) }
-                observers.removeAll()
-            }
+        private func stopWatching() {
+            if let observer { NotificationCenter.default.removeObserver(observer) }
+            observer = nil
+            split = nil
         }
 
-        private func configure() {
-            guard let window else { return }
-            window.titleVisibility = .hidden
-            window.titlebarAppearsTransparent = true
-            window.titlebarSeparatorStyle = .none
-            window.styleMask.insert(.fullSizeContentView)
-            window.backgroundColor = .windowBackgroundColor
-            window.isMovableByWindowBackground = false
-            window.toolbar?.isVisible = false
-            placeWindowButtons(in: window)
-            if observers.isEmpty {
-                let names: [Notification.Name] = [
-                    NSWindow.didResizeNotification, NSWindow.didExitFullScreenNotification,
-                    NSWindow.didBecomeKeyNotification, NSWindow.didBecomeMainNotification
-                ]
-                observers = names.map { name in
-                    NotificationCenter.default.addObserver(forName: name, object: window, queue: .main) { [weak self] _ in
-                        Task { @MainActor [weak self] in self?.configure() }
-                    }
+        func lock() {
+            if split == nil {
+                var view: NSView? = superview
+                while let current = view, !(current is NSSplitView) { view = current.superview }
+                guard let found = view as? NSSplitView else { return }
+                split = found
+                found.hasFixedDividers = true
+                found.window?.invalidateCursorRects(for: found)
+                observer = NotificationCenter.default.addObserver(forName: NSSplitView.didResizeSubviewsNotification, object: found, queue: .main) { [weak self] _ in
+                    MainActor.assumeIsolated { self?.lock() }
                 }
             }
-        }
-
-        private func placeWindowButtons(in window: NSWindow) {
-            guard !window.styleMask.contains(.fullScreen) else { return }
-            let inset: CGFloat = 8, centerFromTop: CGFloat = 28
-            for (type, x) in [(NSWindow.ButtonType.closeButton, 9.0), (.miniaturizeButton, 32.0), (.zoomButton, 55.0)] {
-                guard let button = window.standardWindowButton(type), let host = button.superview else { continue }
-                var frame = button.frame
-                frame.origin.x = x + inset
-                frame.origin.y = host.bounds.height - centerFromTop - frame.height / 2
-                if button.frame != frame { button.frame = frame }
+            guard let split, !locking else { return }
+            locking = true
+            defer { locking = false }
+            if let sidebar = (split.delegate as? NSSplitViewController)?.splitViewItems.first {
+                sidebar.canCollapse = false
+                if sidebar.minimumThickness != width { sidebar.minimumThickness = width }
+                if sidebar.maximumThickness != width { sidebar.maximumThickness = width }
+            }
+            if let first = split.arrangedSubviews.first, abs(first.frame.width - width) > 0.5 {
+                split.setPosition(width, ofDividerAt: 0)
             }
         }
     }
 
-    func makeNSView(context: Context) -> NSView { ProbeView() }
-    func updateNSView(_ nsView: NSView, context: Context) {}
+    func makeNSView(context: Context) -> Probe {
+        let probe = Probe()
+        probe.width = width
+        return probe
+    }
+
+    func updateNSView(_ nsView: Probe, context: Context) {
+        nsView.width = width
+        nsView.lock()
+    }
+}
+
+/// Split views whose dividers can't be moved: no resize pointer over them, and clicks and drags on
+/// them (which would resize or collapse a pane) do nothing. NSSplitView itself is changed, for the
+/// split views marked so: SwiftUI makes its own, keeps it its delegate, and macOS watches it with a
+/// subclass of its own, so neither a delegate nor a subclass of ours can be used. Only the divider
+/// is affected: the panes inside get their clicks as before.
+extension NSSplitView {
+    nonisolated(unsafe) private static let fixedKey = UnsafeMutableRawPointer.allocate(byteCount: 1, alignment: 1)
+
+    var hasFixedDividers: Bool {
+        get { (objc_getAssociatedObject(self, Self.fixedKey) as? Bool) ?? false }
+        set {
+            _ = Self.swapInFixedDividers
+            objc_setAssociatedObject(self, Self.fixedKey, newValue, .OBJC_ASSOCIATION_RETAIN_NONATOMIC)
+        }
+    }
+
+    /// Done once: each of NSSplitView's own methods swaps places with the one below that checks first.
+    private static let swapInFixedDividers: Void = {
+        let pairs: [(Selector, Selector)] = [
+            (#selector(NSView.hitTest(_:)), #selector(NSSplitView.skyfall_hitTest(_:))),
+            (#selector(NSView.resetCursorRects), #selector(NSSplitView.skyfall_resetCursorRects)),
+            (#selector(NSResponder.cursorUpdate(with:)), #selector(NSSplitView.skyfall_cursorUpdate(with:))),
+            (#selector(NSResponder.mouseDown(with:)), #selector(NSSplitView.skyfall_mouseDown(with:)))
+        ]
+        for (original, replacement) in pairs {
+            guard let a = class_getInstanceMethod(NSSplitView.self, original),
+                  let b = class_getInstanceMethod(NSSplitView.self, replacement) else { continue }
+            // Only where NSSplitView has the method itself, so NSView and NSResponder stay as they are.
+            if class_addMethod(NSSplitView.self, original, method_getImplementation(b), method_getTypeEncoding(b)) {
+                class_replaceMethod(NSSplitView.self, replacement, method_getImplementation(a), method_getTypeEncoding(a))
+            } else {
+                method_exchangeImplementations(a, b)
+            }
+        }
+    }()
+
+    // After the swap, calling one of these by its own name runs NSSplitView's original.
+    @objc private func skyfall_hitTest(_ point: NSPoint) -> NSView? {
+        let hit = skyfall_hitTest(point)
+        return hasFixedDividers && hit === self ? nil : hit
+    }
+
+    @objc private func skyfall_resetCursorRects() {
+        if !hasFixedDividers { skyfall_resetCursorRects() }
+    }
+
+    @objc private func skyfall_cursorUpdate(with event: NSEvent) {
+        if hasFixedDividers { NSCursor.arrow.set() } else { skyfall_cursorUpdate(with: event) }
+    }
+
+    @objc private func skyfall_mouseDown(with event: NSEvent) {
+        if !hasFixedDividers { skyfall_mouseDown(with: event) }
+    }
+}
+
+/// A white SF Symbol on a small coloured tile, as System Settings shows its sections.
+struct SettingsIconTile: View {
+    var section: SettingsSection
+    static let size: CGFloat = 22
+
+    var body: some View {
+        let shape = RoundedRectangle(cornerRadius: 6, style: .continuous)
+        Image(systemName: section.symbol)
+            .font(.system(size: 10, weight: .semibold))
+            .foregroundStyle(.white)
+            .frame(width: Self.size, height: Self.size)
+            .background(shape.fill(LinearGradient(colors: Self.colors(section), startPoint: .top, endPoint: .bottom)))
+            .overlay(shape.strokeBorder(.white.opacity(0.14), lineWidth: 0.5))
+            .accessibilityHidden(true)
+    }
+
+    /// Graphite, seafoam, ocean and marigold: each a light-to-deep blend of one colour.
+    static func colors(_ section: SettingsSection) -> [Color] {
+        switch section {
+        case .general: [Color(red: 0.58, green: 0.60, blue: 0.64), Color(red: 0.42, green: 0.44, blue: 0.48)]
+        case .pilot: [Color(red: 0.22, green: 0.78, blue: 0.66), Color(red: 0.07, green: 0.58, blue: 0.50)]
+        case .voice: [Color(red: 0.23, green: 0.55, blue: 0.87), Color(red: 0.10, green: 0.36, blue: 0.70)]
+        case .look: [Color(red: 0.98, green: 0.73, blue: 0.27), Color(red: 0.93, green: 0.53, blue: 0.11)]
+        }
+    }
 }
 
 // MARK: - General
@@ -359,11 +416,10 @@ private struct BehaviourSettings: View {
                         LabeledContent("Pause length", value: "\(Int(controller.settings.confirmationSeconds)) s")
                     }
                 }
-                Toggle("Use Skyfall's own cursor and hide mine while it works", isOn: binding(\.ownCursor))
             } header: {
                 Text("Behaviour")
             } footer: {
-                Text("Skyfall ignores speech that matches what your Mac is playing, so videos don't count as instructions. With its own cursor, your mouse is hidden while Skyfall works and comes back the moment you move it, which also stops Skyfall. Whether replies are read out, and in which voice, is under Voice. Skyfall never types passwords and hands CAPTCHAs back to you.")
+                Text("Skyfall ignores speech that matches what your Mac is playing, so videos don't count as instructions. Skyfall uses a cursor of its own: your mouse is hidden while it works and comes back the moment you move it, which also stops Skyfall. Whether replies are read out, and in which voice, is under Voice. Skyfall never types passwords and hands CAPTCHAs back to you.")
             }
         }
         .formStyle(.grouped)
