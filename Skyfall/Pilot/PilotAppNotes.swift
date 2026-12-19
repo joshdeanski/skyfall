@@ -7,8 +7,11 @@ import Foundation
 /// first"), and the next job in that app starts with those lines next to its menus. So it gets better at
 /// whatever apps its user uses, the more they use it.
 enum PilotAppNotes {
-    /// Lines kept for each app, newest first.
-    static let mostPerApp = 12
+    /// Lines kept for each app, newest first. A note about the same thing as an older one takes its
+    /// place: seven ways of saying "Zoom to Fit needs a click in the timeline" filled DaVinci's twelve
+    /// lines and pushed out how to pick every file in its Import window, which was then never told
+    /// to Claude, and it imported one file at a time (19 December 2026).
+    static let mostPerApp = 20
     /// Characters in one line.
     static let longest = 240
 
@@ -30,10 +33,25 @@ enum PilotAppNotes {
         let parts = chunks(of: note)
         note = parts.first ?? note
         var kept = notes(for: app, in: folder)
-        for part in parts.reversed() { kept = [part] + kept.filter { $0.lowercased() != part.lowercased() } }
+        for part in parts.reversed() { kept = [part] + kept.filter { !sameThing($0, part) } }
         try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         try? kept.prefix(mostPerApp).joined(separator: "\n").write(to: file(for: app, in: folder), atomically: true, encoding: .utf8)
         return app
+    }
+
+    /// Whether two notes are about the same thing: most of the shorter one's words are in the other.
+    static func sameThing(_ a: String, _ b: String) -> Bool {
+        if a.lowercased() == b.lowercased() { return true }
+        let one = words(a), other = words(b)
+        guard min(one.count, other.count) >= 3 else { return false }
+        return Double(one.intersection(other).count) / Double(min(one.count, other.count)) >= 0.6
+    }
+
+    private static let common: Set<String> = ["this", "that", "then", "with", "when", "from", "into", "only", "before", "after", "first", "must", "there", "their", "they", "them", "have", "does", "work", "works", "worked", "using", "used", "were", "what", "which", "while", "your", "about", "until", "other", "another", "again", "retry"]
+
+    private static func words(_ note: String) -> Set<String> {
+        let text = note.lowercased().replacingOccurrences(of: #"^\[[^\]]*\]:?\s*"#, with: "", options: .regularExpression)
+        return Set(text.components(separatedBy: CharacterSet.alphanumerics.union(CharacterSet(charactersIn: "+")).inverted).filter { $0.count >= 4 && !common.contains($0) })
     }
 
     /// Whole sentences, up to `longest` characters a piece.
@@ -61,8 +79,9 @@ enum PilotAppNotes {
     worked, or what doesn't work in an app, write that down for next time: at most two lines, each \
     starting with the name of the app it's about, as in the brackets, then a colon, then what works, \
     such as a menu path, a shortcut, where a setting is, what to click first, or what to avoid. About \
-    the app itself, never about this user's files, names or request, and only what the steps show. \
-    If nothing is worth keeping, reply NONE.
+    the app itself, never about this user's files, names or request, and only what the steps show \
+    worked in the end: never a guess, and nothing a later step proved wrong. If nothing is worth \
+    keeping, reply NONE.
     """
 
     static func takerQuestion(app: String, request: String, steps: [String]) -> String {

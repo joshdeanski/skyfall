@@ -342,6 +342,7 @@ private struct BehaviourSettings: View {
                     }
                 }
                 .task { languages = await PilotLanguage.choices() }
+                Toggle("Type what I say into the text box I'm in", isOn: binding(\.typesWhatISay))
                 TextField("Names and words to know", text: binding(\.names), prompt: Text("Your company, people, email addresses"), axis: .vertical)
                     .lineLimit(1...4)
                 ParakeetRow()

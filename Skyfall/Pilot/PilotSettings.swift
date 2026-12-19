@@ -51,6 +51,11 @@ struct PilotSettings: Codable, Equatable, Sendable {
     var speakReplies = false
     /// Talking while a reply is read out stops it, so it can be interrupted.
     var stopsSpeakingWhenITalk = true
+    /// What's said is typed into the text box that has the keyboard, and "write down what I say" starts
+    /// dictation. Off: everything said is a request to Skyfall, which types only when asked to type
+    /// something. Off by default: it took over every text box and only "stop dictating" ended it
+    /// (19 December 2026).
+    var typesWhatISay = false
     var showTimings = false
     var hotKey: PilotHotKey.Shortcut = .default
     var claudeModel: String = "claude-sonnet-5-5"
@@ -101,6 +106,7 @@ struct PilotSettings: Codable, Equatable, Sendable {
         safetyPauses = (try? c.decode(Bool.self, forKey: .safetyPauses)) ?? defaults.safetyPauses
         speakReplies = (try? c.decode(Bool.self, forKey: .speakReplies)) ?? defaults.speakReplies
         stopsSpeakingWhenITalk = (try? c.decode(Bool.self, forKey: .stopsSpeakingWhenITalk)) ?? defaults.stopsSpeakingWhenITalk
+        typesWhatISay = (try? c.decode(Bool.self, forKey: .typesWhatISay)) ?? defaults.typesWhatISay
         showTimings = (try? c.decode(Bool.self, forKey: .showTimings)) ?? defaults.showTimings
         hotKey = (try? c.decode(PilotHotKey.Shortcut.self, forKey: .hotKey)) ?? defaults.hotKey
         claudeModel = (try? c.decode(String.self, forKey: .claudeModel)) ?? defaults.claudeModel

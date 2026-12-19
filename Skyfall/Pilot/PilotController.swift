@@ -438,7 +438,8 @@ final class PilotController {
                 moment.onScreen = scene.elements.map(\.label).filter { (2...40).contains($0.count) && seen.insert($0.lowercased()).inserted }
             }
             moment.message = self.overlay.bubble?.text
-            if self.phase == .awaitingReply { moment.question = self.thread.question } else if !self.isRunning {
+            // With typing what's said switched off, a text box with the keyboard changes nothing: it's a request.
+            if self.phase == .awaitingReply { moment.question = self.thread.question } else if !self.isRunning, self.settings.typesWhatISay || self.isDictating {
                 moment.field = await self.fieldForWords()
                 if moment.field == nil, await PilotFields.isSilent(), let front = PilotWindows.frontApp, front.processIdentifier != self.quietApp {
                     // The app doesn't say where the keyboard is, so a look at the window has to tell. It's
@@ -1752,6 +1753,10 @@ final class PilotController {
     }
 
     func takeDictation(_ setup: PilotScribe.Setup) {
+        guard settings.typesWhatISay else {
+            sessionLog?.write("Dictation wasn't started: typing what's said is off in Settings.")
+            return
+        }
         let app = PilotWindows.frontApp
         dictation = (setup, app?.processIdentifier, "")
         quietField = nil
@@ -2392,6 +2397,7 @@ extension PilotController: PilotDesk {
     nonisolated static let claudeScreenSize: CGFloat = 1280
 
     var pausesBeforeRisks: Bool { settings.safetyPauses }
+    var typesWhatTheySay: Bool { settings.typesWhatISay }
 
     func surroundings() -> String {
         return [

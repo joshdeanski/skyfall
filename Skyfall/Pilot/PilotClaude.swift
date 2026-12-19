@@ -91,6 +91,8 @@ protocol PilotDesk: PilotRunContext {
     func news(since known: PilotSituation) async -> (text: String?, situation: PilotSituation)
     /// From now on, write down what the user says.
     func takeDictation(_ setup: PilotScribe.Setup)
+    /// Whether what's said may be typed as it's said (Settings). Off, there's no dictation at all.
+    var typesWhatTheySay: Bool { get }
     /// The name of the text box that has the keyboard, if one does.
     func textBoxWithKeyboard() async -> String?
     /// Keeps what Claude found works in an app, "App: what worked", for its next job there.
@@ -113,6 +115,7 @@ protocol PilotDesk: PilotRunContext {
 }
 
 extension PilotDesk {
+    var typesWhatTheySay: Bool { true }
     func textBoxWithKeyboard() async -> String? { nil }
     func learned(_ note: String) {}
     func frontAppName() -> String { "" }
@@ -238,8 +241,7 @@ final class PilotClaudeBrain: PilotBrain {
 
     The user is talking out loud. Words can be misheard, so go with what makes sense among the \
     apps and things you can see. They may add to a request or change it while you work: the newest \
-    words win. If they're only thinking aloud and want nothing done, call `done` and say nothing. If they want \
-    what they go on to say written down, set it up, then call `take_dictation`.
+    words win. If they're only thinking aloud and want nothing done, call `done` and say nothing.
 
     Send, post, submit, order or pay only when they told you to. A message they only asked you \
     to write stays unsent; one they asked you to send, send.
@@ -316,7 +318,7 @@ final class PilotClaudeBrain: PilotBrain {
     )
 
     /// `helped`: whether there's a quick helper to find and check things.
-    static func tools(pauses: Bool, helped: Bool = false) -> [ToolDefinition] {
+    static func tools(pauses: Bool, helped: Bool = false, dictates: Bool = true) -> [ToolDefinition] {
         let finish = "Finish. Leave out `message` unless the user asked something or you need an answer from them: then it's your answer or your question in one or two short sentences, under 25 words, that can be read at a glance. No lists, no paragraphs, no account of what you did."
         var tools = [
             ToolDefinition(
@@ -353,7 +355,7 @@ final class PilotClaudeBrain: PilotBrain {
             ), at: 2)
         }
         tools.insert(contentsOf: [Self.waitExactly, Self.letThemRead, Self.draw(helped: helped), Self.erase], at: tools.count - 1)
-        if helped { tools.insert(contentsOf: [Self.clickOn, Self.expect, Self.look, Self.dictation], at: 1) }
+        if helped { tools.insert(contentsOf: [Self.clickOn, Self.expect, Self.look] + (dictates ? [Self.dictation] : []), at: 1) }
         return tools
     }
 
@@ -575,7 +577,7 @@ final class PilotClaudeBrain: PilotBrain {
 
     private func work(on task: String, history: [String]) async throws -> PilotOutcome {
         let clock = ContinuousClock()
-        let tools = Self.tools(pauses: desk.pausesBeforeRisks, helped: jev != nil)
+        let tools = Self.tools(pauses: desk.pausesBeforeRisks, helped: jev != nil, dictates: desk.typesWhatTheySay)
         var turn = 0
         // The answer to a question always belongs to the job it was asked in.
         let goesOn = task.contains(PilotPrompt.answeredMarker) ? true : desk.goesOnWithJob
@@ -1208,7 +1210,7 @@ final class PilotClaudeBrain: PilotBrain {
 
     /// Asks Jev, alongside the work, whether what they said asks for their next words to be typed.
     private func checkForDictation(_ words: String) {
-        guard let jev, !words.isEmpty else { return }
+        guard let jev, !words.isEmpty, desk.typesWhatTheySay else { return }
         dictationCheck = Task { [weak self] in
             let yes = (try? await jev.writesNext(words)) ?? 0
             guard let self, yes >= 0.5 else { return }

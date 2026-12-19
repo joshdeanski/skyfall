@@ -136,8 +136,25 @@ final class SkyfallSessionFixesTests: XCTestCase {
         let notes = PilotAppNotes.notes(for: "Paper", in: folder)
         XCTAssertEqual(notes.count, 2)
         XCTAssertTrue(notes[0].lowercased().hasPrefix("zoom to fit"))
-        for index in 0..<20 { PilotAppNotes.add("Paper: a thing worth knowing number \(index)", in: folder) }
+        for index in 0..<30 { PilotAppNotes.add("Paper: alpha\(index)x bravo\(index)y charlie\(index)z delta\(index)w", in: folder) }
         XCTAssertEqual(PilotAppNotes.notes(for: "Paper", in: folder).count, PilotAppNotes.mostPerApp)
+    }
+
+    /// Seven ways of saying the same thing about Zoom to Fit pushed out how to import every file.
+    func testANoteTakesThePlaceOfOnesAboutTheSameThing() throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("app-notes-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: folder) }
+        PilotAppNotes.add("Resolve: In the Import Media window, Cmd+A doesn't select every file: drag a box around all the files, then click Open.", in: folder)
+        for note in ["Zoom to Fit in the View > Zoom menu is greyed out until you click inside the timeline panel it applies to.",
+                     "[Resolve]: Menu item \"View > Zoom > Zoom to Fit\" was greyed out and failed; clicking inside the timeline panel first gives it focus.",
+                     "\"Zoom to Fit\" in the View > Zoom menu is greyed out until you click inside the panel it applies to (e.g. the timeline).",
+                     "Shift+Z zooms the timeline to fit, but only after you click inside the timeline; View > Zoom > Zoom to Fit is greyed out until then."] {
+            PilotAppNotes.add("Resolve: " + note, in: folder)
+        }
+        let notes = PilotAppNotes.notes(for: "Resolve", in: folder)
+        XCTAssertEqual(notes.count, 2, "\(notes)")
+        XCTAssertTrue(notes[0].hasPrefix("Shift+Z"), "the newest wording of it stays")
+        XCTAssertTrue(notes[1].contains("drag a box"))
     }
 
     func testTalkToSomeoneElseDuringAJobIsLeftAlone() {

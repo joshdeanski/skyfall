@@ -239,6 +239,12 @@ final class PilotSteeringTests: XCTestCase {
         final class Nothing: PilotBrain { func run(task: String, history: [String], context: PilotRunContext) async throws -> PilotOutcome { .done(nil) } }
         app.start("nothing", with: Nothing()) { next.append($0) }
         while app.isRunning { try? await Task.sleep(for: .milliseconds(10)) }
+        let typed = app.settings.typesWhatISay
+        defer { app.settings.typesWhatISay = typed }
+        app.settings.typesWhatISay = false
+        app.takeDictation(.init())
+        XCTAssertFalse(app.isDictating, "with typing what's said off, there's no dictation")
+        app.settings.typesWhatISay = true
         app.takeDictation(.init(newLines: true))
         let scribe = app.scribe, judge = app.voice.sentence.judge
         defer { app.endDictation("the end of the test"); app.scribe = scribe; app.voice.sentence.judge = judge }
