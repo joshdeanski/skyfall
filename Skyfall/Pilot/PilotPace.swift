@@ -27,7 +27,7 @@ struct PilotGoalCheck: Equatable, Sendable {
     func notOver(_ goal: String) -> String? {
         if reached >= PilotJev.yes { return nil }
         guard reached <= PilotJev.no || offers >= PilotJev.yes || unfinished >= PilotJev.yes else { return nil }
-        return "Not finished: they asked for “\(goal)”, and that hasn't been reached yet. Keep at it. When something has to happen first, such as someone else's turn, `wait` for the screen to change, then go on. Finish only once it's reached, or they say stop."
+        return "Not finished: they asked for “\(goal)”, and that hasn't been reached yet. Keep at it, and don't hand it back to them: what you're missing is somewhere you haven't looked yet, such as the details or notes of the things involved or a list linked to them. When something has to happen first, such as someone else's turn, `wait` for the screen to change, then go on. Finish only once it's reached, or they say stop."
     }
 }
 
@@ -111,11 +111,15 @@ struct PilotPace: Equatable, Sendable {
     }
 
     /// A wait of a length the model picked, when the user gave none, is no fixed wait. While taking
-    /// them through something it's time to read; otherwise it lasts until the screen has settled.
+    /// them through something it's time to read; otherwise it ends once the screen changes, and soon if
+    /// nothing does: 3 to 5 s after nearly every click took a quarter of a timed task (19 December 2026).
     func replacing(_ command: PilotCommand) -> PilotCommand {
         guard case .hold(let seconds, _) = command, timeGiven == false else { return command }
-        return walksThrough ? .watch : .wait(milliseconds: Int(min(seconds, 8) * 1000))
+        return walksThrough ? .watch : .wait(milliseconds: Int(min(seconds, Self.longestPickedWait) * 1000))
     }
+
+    /// The longest a wait the model chose for itself lasts when nothing on screen changes, in seconds.
+    static let longestPickedWait: Double = 2
 
     /// Whether a finish may still be turned down.
     var mayRefuse: Bool {

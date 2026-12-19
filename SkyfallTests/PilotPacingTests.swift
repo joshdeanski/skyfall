@@ -87,8 +87,9 @@ final class PilotPacingTests: XCTestCase {
         // Nobody could tell whether a time was given: it stays.
         XCTAssertEqual(pace.replacing(guessed), guessed)
         pace.heard(walk: 0, untilStop: 0, timed: 0)
-        XCTAssertEqual(pace.replacing(guessed), .wait(milliseconds: 8000))
-        XCTAssertEqual(pace.replacing(.hold(seconds: 3, afterStill: false)), .wait(milliseconds: 3000))
+        XCTAssertEqual(pace.replacing(guessed), .wait(milliseconds: 2000))
+        XCTAssertEqual(pace.replacing(.hold(seconds: 3, afterStill: false)), .wait(milliseconds: 2000))
+        XCTAssertEqual(pace.replacing(.hold(seconds: 1, afterStill: false)), .wait(milliseconds: 1000))
         pace.walksThrough = true
         XCTAssertEqual(pace.replacing(guessed), .watch)
         // A time the user gave is kept to.

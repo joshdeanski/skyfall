@@ -91,6 +91,8 @@ final class PilotController {
     /// A run that was told to stop and may still be letting go of the mouse.
     @ObservationIgnored private var endingRun: Task<Void, Never>?
     @ObservationIgnored private(set) var alsoHeard: String?
+    /// The request was typed into the pill, not spoken.
+    @ObservationIgnored private(set) var requestWasTyped = false
     /// Only set by tests, so that nothing they say can ever start a real run.
     @ObservationIgnored private var startInstead: ((String) -> Void)?
     /// Reads replies out loud in the voice chosen in Settings → Voice.
@@ -1017,6 +1019,7 @@ final class PilotController {
         let task = thread.begin(text, isAnswer: isAnswer)
         isAnswering = isAnswer
         self.alsoHeard = alsoHeard
+        requestWasTyped = !source.hasPrefix("voice")
         recorder?.begin(text, source: source, task: task, isAnswer: isAnswer)
         workspace.userRequest = task
         runActions.removeAll()
@@ -1982,8 +1985,11 @@ extension PilotController: PilotRunContext {
     /// and settle, instead of the model guessing a fixed delay.
     private func settleAfterPreviousAction() async {
         guard let last = lastInputAt, Date().timeIntervalSince(last) < 1.5, capture.isRunning else { return }
-        if await capture.waitForChange(since: last, timeout: .milliseconds(180)) {
-            await capture.waitUntilSettled(quiet: .milliseconds(90), timeout: .milliseconds(600))
+        // After a click, what it closed or opened can take longer to go than a key's effect: a click on
+        // the page straight after "Done" closed a dialog did nothing, twice (19 December 2026).
+        let afterClick = lastClickAt != nil
+        if await capture.waitForChange(since: last, timeout: .milliseconds(afterClick ? 300 : 180)) {
+            await capture.waitUntilSettled(quiet: .milliseconds(afterClick ? 150 : 90), timeout: .milliseconds(afterClick ? 900 : 600))
         }
     }
 
@@ -2432,7 +2438,9 @@ extension PilotController: PilotDesk {
 
     /// A place on the display, in the pixels of the pictures Claude gets.
     private func pixels(of area: CGRect) -> CGRect {
-        let display = overlay.displayBounds.isEmpty ? CGDisplayBounds(CGMainDisplayID()) : overlay.displayBounds
+        let screen = overlay.displayBounds.isEmpty ? CGDisplayBounds(CGMainDisplayID()) : overlay.displayBounds
+        // The picture may show only the window being worked in.
+        let display = lastFrame?.displayBounds ?? screen
         let size = lastFrame?.pixelSize ?? { let scale = min(1, Self.claudeScreenSize / max(display.width, display.height, 1)); return CGSize(width: display.width * scale, height: display.height * scale) }()
         return PilotGeometry.imageRect(fromScreenRect: area, imageSize: size, displayBounds: display)
     }
@@ -2493,12 +2501,31 @@ extension PilotController: PilotDesk {
     }
 
     func screenshot() async throws -> (frame: PilotEncodedFrame, changed: Bool) {
-        let (frame, changed) = try await freshFrame()
-        guard let encoded = await Task.detached(priority: .userInitiated, operation: {
+        let (whole, changed) = try await freshFrame()
+        let focus = Self.focusArea(display: whole.displayBounds, front: PilotWindows.frontArea())
+        let frame = focus.map { whole.cropped(to: $0) } ?? whole
+        guard var encoded = await Task.detached(priority: .userInitiated, operation: {
             PilotFrameEncoder.encode(frame, maxDimension: Self.claudeScreenSize, quality: 0.65)
         }).value else { throw PilotCaptureError.noFrame }
+        encoded.isPart = focus != nil
         lastFrame = encoded
         return (encoded, changed)
+    }
+
+    /// Room kept around the window, for menus and popups that reach past its edge.
+    nonisolated static let focusMargin: CGFloat = 24
+
+    /// The part of the display Claude's picture shows: the window being worked in, when the whole
+    /// display squeezed into 1280 pixels would make its text much smaller. On a 2240-point display a
+    /// web app's text came out about 7 pixels high, Claude couldn't read the note it needed and went
+    /// round in circles (19 December 2026). nil: the whole display.
+    nonisolated static func focusArea(display: CGRect, front: CGRect?) -> CGRect? {
+        guard let front, display.width > 0, display.height > 0 else { return nil }
+        let area = front.insetBy(dx: -focusMargin, dy: -focusMargin).intersection(display)
+        guard !area.isNull, area.width > 200, area.height > 150 else { return nil }
+        let before = min(1, claudeScreenSize / max(display.width, display.height))
+        let after = min(1, claudeScreenSize / max(area.width, area.height))
+        return after >= before * 1.25 ? area : nil
     }
 
     /// The screen once the last action has shown, and whether anything moved since that action.

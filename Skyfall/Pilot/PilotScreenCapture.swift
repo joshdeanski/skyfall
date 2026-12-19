@@ -35,6 +35,8 @@ struct PilotEncodedFrame: Sendable {
     let displayBounds: CGRect
     let capturedAt: Date
     let sequence: Int
+    /// It shows only the window being worked in and around it, not the whole display.
+    var isPart = false
 
     /// Maps a point in the encoded image's pixel space to global screen points.
     func screenPoint(fromImagePoint p: CGPoint) -> CGPoint {

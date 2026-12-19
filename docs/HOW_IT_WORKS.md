@@ -30,8 +30,9 @@ against unit tests passing.
 4. **Anything else is Claude's** (`PilotClaudeBrain`). Claude gets a clean screenshot and answers with a chain
    of actions through Anthropic's `computer_toolset_20260801` plus Skyfall's own tools (`open`, `click_on`,
    `expect`, `look`, `take_dictation` (only with typing what's said on), `drag_path`, `menu`, `place_window`,
-   `wait_exactly`, `let_them_read`, `draw`, `erase`, `done`). Claude doesn't think before acting unless the job
-   has had two failed steps or has a goal to reach (see below). Each action runs as it streams in, and each
+   `wait_exactly`, `let_them_read`, `draw`, `erase`, `remember`, `done`). Claude doesn't think before acting
+   unless the job has had two failed steps (see below). Each request says whether the user typed it into
+   Skyfall or said it aloud, so their own words aren't mistaken for text on the screen. Each action runs as it streams in, and each
    waits for the screen to settle after the one before. Clicks are checked against what changed on screen; a
    click that did nothing calls off the rest of the reply. Then Claude sees the screen again.
 5. **Finishing.** `done` can say what the screen should show; Jev checks it. A job that goes to an end, or
@@ -46,7 +47,15 @@ app for half an hour, so "start again" still has them. Before a step it can't co
 a page of instructions, it's told to read all of it and keep what it asks. Without this it pressed Next on a
 one-way instruction page, lost the instructions a few steps later, and clicked about with no idea of the
 goal. On a page like that, the old rules pressed Next straight away 4 times out of 4; now it keeps the
-instructions first 4 times out of 4 (`-pilotReplay`), at about 0.4 s more for that first reply.
+instructions first 4 times out of 4 (`-pilotReplay`), at about 0.4 s more for that first reply. The notes
+are shown again every five steps and whenever old screenshots are dropped, since a note left as an old step
+deep in the conversation was as good as lost. Claude is also told to keep what it finds on screens it leaves
+(a time, a name, that something wasn't there).
+
+**What Claude sees.** On a large display, the whole screen squeezed into 1280 pixels makes text tiny: a web
+app's came out about 7 pixels high on a 2240-point display. When that would shrink the window being worked in
+by a quarter or more, Claude's picture is that window and a little around it instead (`focusArea`), still at
+most 1280 pixels, and it's told so. Clicks map back through the frame as before.
 
 ## Rules kept in code, not only in the prompt
 
@@ -68,7 +77,11 @@ Smaller models don't always keep to their instructions, so what matters is enfor
   words only carry it on ("keep going", "next"; `carry_on`). Otherwise a tour's reading pauses held up later
   requests, and the job wouldn't end while a video played.
 - **A fourth click on the same spot in one request is refused,** and Claude is told to try another way, except
-  in jobs that go on (a tour's Next button, a game).
+  in jobs that go on (a tour's Next button, a game). In any job, a third click where two clicks changed nothing
+  is refused (`deadEnd`), and so is a click that would repeat, place for place, a run of four or more clicks
+  over at least three places from earlier in the request (`roundAgain`): going round the same screens.
+- **Something that must happen the moment something shows** is set up first, checked on screen, then put
+  right after an `expect` for that moment in the same reply, so it runs as soon as Jev sees it.
 - **A finish has to cover the whole request.** When the model says what the screen will show once it's done
   (`finished_if`, or `shows` on `done`), Jev first asks whether that is the end of everything asked or only a
   point on the way (`coversAll`): "a compose window, filled in" doesn't finish "send me an email". Once per
@@ -84,7 +97,9 @@ Smaller models don't always keep to their instructions, so what matters is enfor
   job, and keeps what worked; a note made during a job is told to Claude on its next step, so a long job
   doesn't repeat its mistake. Claude is never held up for it.
 - **"Put it back the way it was" goes to Claude**, never to Jev's quick click: only Claude knows how it was.
-- **Waits the model picks a length for**, when the user gave no time, become a reading wait or a plain wait.
+- **Waits the model picks a length for**, when the user gave no time, become a reading wait or a plain wait
+  that ends when the screen changes, or after 2 s if it doesn't. After a click, the next action waits a little
+  longer for whatever it opened or closed to stop moving.
 - **What's said to Skyfall is never typed.** With typing what's said on, in a text field speech is typed unless it's a command about the
   text, a request, or said to Skyfall itself: by name at the start or the end ("Skyfall, …", "…, Skyfall?"),
   or plainly (Jev's `to_me`). "Today I tested Skyfall" is about it, so it's typed. While dictating, everything
@@ -126,7 +141,7 @@ Smaller models don't always keep to their instructions, so what matters is enfor
 ## Memory
 
 Skyfall waits in the menu bar all day, so it holds little while it does (about 20 MB):
-- The screen is only captured while the pill is open (`PilotScreenCapture`), at up to 1920 pixels wide, with a
+- The screen is only captured while the pill is open (`PilotScreenCapture`), and Claude gets pictures of at most 1280 pixels, with a
   queue of three frames.
 - Parakeet (the biggest thing, a few hundred MB) is loaded when listening starts and let go when it stops.
 - Three minutes after the pill closes, its windows are let go too, and made again when it next opens.
@@ -152,7 +167,8 @@ Skyfall waits in the menu bar all day, so it holds little while it does (about 2
 - A slow film looks still to a pixel comparison: ask a model whether something is still playing.
 - **Thinking is most of a step's wait.** On Sonnet 5.5, a reply's first action came at about 1 s with
   thinking off against 2.3 s with low adaptive thinking. Steps run without it; a job starts thinking once
-  two steps fail or it has a goal to reach, and keeps it (switching back would throw away the cache).
+  two steps fail, and keeps it (switching back would throw away the cache). A goal alone no longer turns it
+  on: in a timed job it cost 1-2 s on every step, and something that had to happen at once went 8.5 s late.
   Replay real requests with `-pilotReplay <spec.json>` (see `PilotReplay.swift`) to measure a change.
 - Claude almost never puts `done` in the same reply as its last action, however it's asked: of 439 replies
   that acted, 28 did. Each job's confirming step is an extra reply, so that reply has to be quick.

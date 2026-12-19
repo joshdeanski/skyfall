@@ -143,10 +143,13 @@ protocol PilotDesk: PilotRunContext {
     /// What the other speech engine heard, when the two didn't agree on the request.
     var alsoHeard: String? { get }
     var pausesBeforeRisks: Bool { get }
+    /// The request was typed into Skyfall, not spoken.
+    var requestWasTyped: Bool { get }
 }
 
 extension PilotDesk {
     var typesWhatTheySay: Bool { true }
+    var requestWasTyped: Bool { false }
     func textBoxWithKeyboard() async -> String? { nil }
     func learned(_ note: String) {}
     func frontAppName() -> String { "" }
@@ -251,7 +254,11 @@ final class PilotClaudeBrain: PilotBrain {
     before opening. If a way doesn't take, use another one instead of repeating it. Where \
     the text is small, look up close before you act. Before the button that finishes a dialog \
     (Save, Export, Render), check its settings against what they asked, where it goes \
-    included. For something slow, such as a render, `expect` its end with a long `within`.
+    included. For something slow, such as a render, `expect` its end with a long `within`. When \
+    something has to happen the moment something shows, such as a cue or a turn, get everything \
+    ready first and see on screen that it is (the thing that will go is the one you want), then \
+    in one reply `expect` that moment with a long `within` and put the action right after it: it \
+    runs as soon as that shows, far sooner than looking again would.
 
     Before switching something on or off, look at how it is now, up close if it's small, and say \
     in a few words how it was, so you can put it back if they ask. If it's already the way they \
@@ -288,10 +295,15 @@ final class PilotClaudeBrain: PilotBrain {
     notes or logs.
 
     Old screenshots are dropped as a job goes on. Whatever you'll need later and won't see again, \
-    such as a task's instructions, `remember` as soon as you've read it. Before a step you can't \
+    such as a task's instructions or what you found on a screen you're leaving (a time, a name, \
+    where something is, that a place didn't have it), `remember` as soon as you've read it. \
+    Before a step you can't \
     come back from, such as leaving a page of instructions, read all of it, scrolling to its end, \
-    and `remember` what it asks. If you no longer have something you need, say so; never say \
-    you've read, seen or done something you haven't.
+    and `remember` what it asks. While there's somewhere left to look, keep looking: what's said \
+    about a thing is often in its own details or notes, or in records linked to it. When they've \
+    said not to ask or stop, don't hand anything back: decide with what you can find. Say what's \
+    missing only once you've run out of places, and never say you've read, seen or done something \
+    you haven't.
 
     The user sees your actions, not your text, so don't write any. To tell them something, use \
     the message in `done`: short, read at a glance.
@@ -323,7 +335,7 @@ final class PilotClaudeBrain: PilotBrain {
 
     static let expect = ToolDefinition(
         name: "expect",
-        description: "Check that the screen shows what your last steps were for, before anything after it runs. If it does, the chain goes on at once. If not, the rest is called off and you see the screen. Say what can be seen when it worked, in enough detail to tell it from before: “a red circle left of the tree”, not “it worked”. Use it after steps that others build on (drawing, typing, a shortcut, picking a tool, a switch). To wait for something that takes time, such as someone else's turn, set `within`.",
+        description: "Check that the screen shows what your last steps were for, before anything after it runs. If it does, the chain goes on at once. If not, the rest is called off and you see the screen. Say what can be seen when it worked, in enough detail to tell it from before: “a red circle left of the tree”, not “it worked”. Use it after steps that others build on (drawing, typing, a shortcut, picking a tool, a switch). To wait for something that takes time, such as someone else's turn, set `within`. To act the moment something happens, get everything ready, then put `expect` for that moment right before the action in the same reply: the action runs as soon as it shows. Don't act before the moment comes.",
         parametersJSON: #"{"type": "object", "properties": {"what": {"type": "string", "description": "What can be seen on screen if it worked."}, "within": {"type": "number", "description": "How many seconds it may take, up to 60. 2 if left out."}}, "required": ["what"]}"#
     )
 
@@ -354,7 +366,7 @@ final class PilotClaudeBrain: PilotBrain {
 
     static let remember = ToolDefinition(
         name: "remember",
-        description: "Keep something you've read that you'll need after it has gone from the screen: what a task or its instructions ask, rules, names, numbers, codes. Old screenshots are dropped as a job goes on, so this is the only way to still have it later. Write it out in full, in your own words, as soon as you've read it. It stays with you for the rest of the job, and for the next job in the same app.",
+        description: "Keep something you've read that you'll need after it has gone from the screen: what a task or its instructions ask, rules, names, numbers, codes, and what you found on each screen you leave, even that something wasn't there. Old screenshots are dropped as a job goes on, so this is the only way to still have it later. Write it out in full, in your own words, as soon as you've read it. It stays with you for the rest of the job, and for the next job in the same app.",
         parametersJSON: #"{"type": "object", "properties": {"text": {"type": "string", "description": "What to keep, complete enough to work from without seeing it again."}}, "required": ["text"]}"#
     )
 
@@ -413,13 +425,24 @@ final class PilotClaudeBrain: PilotBrain {
     static let mostScreens = 6
     static let screensKept = 2
 
-    static func dropOldScreens(_ messages: inout [APIMessage]) {
+    @discardableResult
+    static func dropOldScreens(_ messages: inout [APIMessage]) -> Bool {
         let withImages = messages.indices.filter { !messages[$0].images.isEmpty }
-        guard withImages.count > mostScreens else { return }
+        guard withImages.count > mostScreens else { return false }
         for index in withImages.dropLast(screensKept) {
             messages[index].images = []
             messages[index].text += (messages[index].text.isEmpty ? "" : "\n") + "(older screenshot removed)"
         }
+        return true
+    }
+
+    /// How many steps go by before the notes are shown again. A note kept as an old step deep in the
+    /// conversation was as good as lost: 17 steps after keeping a task's instructions, Claude said it had
+    /// lost track of them (19 December 2026).
+    static let notesEvery = 5
+
+    static func notesReminder(_ notes: [String]) -> String {
+        "What you've kept with `remember` (it still holds unless you've since found otherwise):\n" + PilotJobMemory.listed(notes)
     }
 
     /// How long the screen gets to show that everything is done. A yes ends it at once.
@@ -455,6 +478,36 @@ final class PilotClaudeBrain: PilotBrain {
     static func notExecuted(_ why: String) -> String { "Not executed: \(why), so nothing was built on it. Look at the screen, then do it again or try another way." }
     static let missed = notExecuted("the click before this doesn't seem to have registered")
     static func noEffect(_ what: String) -> String { notExecuted("nothing on the screen changed after the \(what) before this") }
+    static let typed = "The user typed this into Skyfall's own box: these are their own words, even where the same text is also on the screen."
+    static let spoken = "The user said this aloud."
+
+    static let partOfScreen = "Your pictures now show the window you're working in and a little around it, larger, so its text is easier to read; they're still in screenshot pixels. Other windows, the Dock and the menu bar are outside them: use `open`, `menu` and `place_window` for those. Where text is still small, look up close."
+    static let wholeScreen = "Your pictures show the whole screen again."
+
+    static let deadEnd = "Not done: twice already nothing changed after a click there, so it isn't the way. Don't stop or ask: reach what you want another way, such as another link or tab, a menu, a search, or the details of a thing on screen that holds it."
+
+    static let goingRound = "Not done: your last clicks go to the same places in the same order as earlier in this request, and that didn't get you there. What you want isn't where you've looked: look up close where the text is small, scroll, or try a place you haven't, and `remember` what each place showed so you don't go round again."
+
+    /// How many clicks in a row make a round.
+    static let roundLength = 4
+
+    /// Where an earlier run of clicks starts that the last ones, with `next`, repeat place for place:
+    /// at least three different places. nil when it's no repeat. The same button again and again, such as
+    /// Next, is no round.
+    static func roundAgain(_ clicks: [CGPoint], next: CGPoint, length: Int = roundLength) -> Int? {
+        let all = clicks + [next]
+        guard all.count >= length * 2 else { return nil }
+        let tail = Array(all.suffix(length))
+        func same(_ a: CGPoint, _ b: CGPoint) -> Bool { hypot(a.x - b.x, a.y - b.y) <= PilotPace.sameSpot }
+        var places: [CGPoint] = []
+        for point in tail where !places.contains(where: { same($0, point) }) { places.append(point) }
+        guard places.count >= 3 else { return nil }
+        for start in 0...(all.count - length * 2) where (0..<length).allSatisfy({ same(all[start + $0], tail[$0]) }) {
+            return start
+        }
+        return nil
+    }
+
     static let lookFirst = "Not executed: that was a long stretch without checking. Look at how it's going first, then carry on."
     static let stopped = "Not finished: the user stopped you."
     static let newScreen = "The screen now:"
@@ -564,6 +617,9 @@ final class PilotClaudeBrain: PilotBrain {
     private func open(_ task: String, history: [String], goesOn: Bool, news: [String], picture: Data, notesBefore: [String] = []) {
         opened = true
         let heard = desk.alsoHeard.map { " (or maybe: “\($0)”)" } ?? ""
+        // Haiku took a request the user had typed for text written by the page, as the same words were
+        // on screen, and wouldn't do it (19 December 2026). Where it came from is simply said.
+        let how = desk.requestWasTyped ? Self.typed : Self.spoken
         var parts: [String]
         if goesOn {
             // What happened since Claude last looked, such as clicks that didn't need it.
@@ -580,7 +636,7 @@ final class PilotClaudeBrain: PilotBrain {
                 memory.pace = PilotPace()
             }
             parts += ["App in front: \(desk.inFront)."] + news + (memory.pace.walksThrough ? [Self.walkThrough] : []) + (memory.pace.goal != nil ? [Self.keepAtIt] : [])
-                + [(answer == nil ? "The user says: " : "The user answers: ") + (answer ?? task) + heard]
+                + [how, (answer == nil ? "The user says: " : "The user answers: ") + (answer ?? task) + heard]
             memory.asked.append(answer ?? task)
             if let answer {
                 memory.current.append(answer)
@@ -602,7 +658,7 @@ final class PilotClaudeBrain: PilotBrain {
             parts = (history.isEmpty ? [] : ["Earlier in this session:\n" + history.suffix(8).joined(separator: "\n")])
                 + [desk.surroundings()] + news
                 + (notesBefore.isEmpty ? [] : ["What you kept with `remember` in your last job in this app (it may be what this is about):\n" + PilotJobMemory.listed(notesBefore)])
-                + ["The user says: " + task + heard]
+                + [how, "The user says: " + task + heard]
             memory.asked = [task]
             memory.current = [task]
             memory.trail = []
@@ -660,6 +716,13 @@ final class PilotClaudeBrain: PilotBrain {
         // Where clicks went in this request. A second click on the same spot, such as a drawing tool
         // picked again, may change nothing that shows.
         var clickedAt: [CGPoint] = []
+        // Clicks after which nothing on screen changed, and the last action when it was a click.
+        var deadClicks: [CGPoint] = []
+        var lastActionClick: CGPoint?
+        func noteNoChange() {
+            if let point = lastActionClick { deadClicks.append(point) }
+            lastActionClick = nil
+        }
         // The last typing or drag, until something on screen has moved because of it.
         var unseen: String?
         var unconfirmed = 0
@@ -668,11 +731,22 @@ final class PilotClaudeBrain: PilotBrain {
         var doubted: Bool { doubts >= 2 }
         // How often each expectation wasn't met, for the same reason.
         var unmet: [String: Int] = [:]
+        var notesShownAt = turn
+        // Whether Claude has been told that its pictures show only the window it works in.
+        var toldOfPart = false
 
         while true {
             try Task.checkCancellation()
             turn += 1
-            Self.dropOldScreens(&memory.messages)
+            let dropped = Self.dropOldScreens(&memory.messages)
+            if !memory.notes.isEmpty, turn > 1, dropped || turn - notesShownAt >= Self.notesEvery {
+                memory.messages.append(APIMessage(role: .user, text: Self.notesReminder(memory.notes)))
+                notesShownAt = turn
+            }
+            if frame.isPart != toldOfPart {
+                toldOfPart = frame.isPart
+                memory.messages.append(APIMessage(role: .user, text: frame.isPart ? Self.partOfScreen : Self.wholeScreen))
+            }
             Self.shorten(&memory.messages, notes: memory.notes)
             Self.markForCaching(&memory.messages)
             desk.setThinking(true)
@@ -805,7 +879,9 @@ final class PilotClaudeBrain: PilotBrain {
                     unchecked = nil
                     unseen = nil
                     unconfirmed = 0
-                    frame = try await desk.screenshot().frame
+                    let shot = try await desk.screenshot()
+                    frame = shot.frame
+                    if !shot.changed { noteNoChange() } else { lastActionClick = nil }
                     seen = true
                     add(call, "", image: frame.jpeg)
                 case .success(.closeUp(let region)):
@@ -935,6 +1011,20 @@ final class PilotClaudeBrain: PilotBrain {
                         problem = Self.skipped
                         return add(call, "Not done: you've clicked there three times already in this request, and again won't do better. Look up close at what's there, or use a menu, a shortcut, a right-click or another place.", failed: true)
                     }
+                    // A place that two clicks changed nothing at isn't the way, in any job: a link that didn't
+                    // respond was clicked four times, then Claude gave up on the job (19 December 2026).
+                    if isClick, let spot = click?.point, deadClicks.filter({ hypot($0.x - spot.x, $0.y - spot.y) < PilotPace.sameSpot }).count >= 2 {
+                        desk.note("Not clicked: twice already, nothing changed after a click there.")
+                        problem = Self.skipped
+                        return add(call, Self.deadEnd, failed: true)
+                    }
+                    // The same places in the same order as before in this request: a round that didn't get
+                    // there. 25 clicks went round the same seven places three times (19 December 2026).
+                    if isClick, let spot = click?.point, let from = Self.roundAgain(clickedAt, next: spot) {
+                        desk.note("Not clicked: the same round of clicks again (as from click \(from + 1) in this request).")
+                        problem = Self.skipped
+                        return add(call, Self.goingRound, failed: true)
+                    }
                     if let last = unchecked {
                         // Straight after a click. If nothing has moved, that one missed. If something
                         // has, carry on and let Jev look at it meanwhile. Before typing or a key, the
@@ -974,6 +1064,11 @@ final class PilotClaudeBrain: PilotBrain {
                     asExpected = false
                     if result.succeeded { memory.pace.did(command, turn: turn) }
                     if result.succeeded, isClick, let click { clickedAt.append(click.point) }
+                    if result.succeeded {
+                        if isClick, let click { lastActionClick = click.point } else {
+                            switch command { case .wait, .hold, .watch: break; default: lastActionClick = nil }
+                        }
+                    }
                     // A wait in between changes nothing about what the last action has to show for itself.
                     if case .wait = command {} else if case .hold = command {} else if case .watch = command {} else {
                         unchecked = result.succeeded && isClick ? click : nil
@@ -1141,6 +1236,7 @@ final class PilotClaudeBrain: PilotBrain {
             if !seen {
                 let look = try await desk.screenshot()
                 frame = look.frame
+                if !look.changed { noteNoChange() } else { lastActionClick = nil }
                 let unchanged = ran > 0 && !look.changed ? "The screen hasn't changed since." : ""
                 // A failed result may only hold text, so its picture goes after it.
                 let last = memory.messages.count - 1
@@ -1210,8 +1306,10 @@ final class PilotClaudeBrain: PilotBrain {
         }
         if memory.pace.untilStopped, !before.untilStopped { desk.note("This goes on until they say stop.") }
         if let goal = memory.pace.goal, before.goal == nil {
-            if !memory.thinks { memory.thinks = true }
-            desk.note("This goes on until it's reached, so Claude thinks before acting: \(goal)")
+            // A goal alone doesn't turn thinking on: it cost 1-2 s on every step of a timed job, and a cue
+            // that had to go the moment something happened went 8.5 s late (19 December 2026). Two steps
+            // that fail still do.
+            desk.note("This goes on until it's reached: \(goal)")
             tellOfGoal = true
         }
     }

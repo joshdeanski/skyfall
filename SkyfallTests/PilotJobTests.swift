@@ -105,6 +105,66 @@ final class PilotJobTests: XCTestCase {
         XCTAssertTrue(messages[0].text.contains("Save at least 30 of 50 before 1:40."))
     }
 
+    /// The clicks of 19 December 2026 that went round the same places three times.
+    func testARoundOfClicksDoneAgainIsCaught() {
+        let round = [CGPoint(x: 487, y: 110), CGPoint(x: 221, y: 374), CGPoint(x: 403, y: 254), CGPoint(x: 694, y: 428), CGPoint(x: 382, y: 174)]
+        let wandering = [CGPoint(x: 424, y: 200), CGPoint(x: 628, y: 228)]
+        let done = round + wandering + Array(round.prefix(3))
+        XCTAssertEqual(PilotClaudeBrain.roundAgain(done, next: CGPoint(x: 696, y: 430)), 0)
+        XCTAssertNil(PilotClaudeBrain.roundAgain(done, next: CGPoint(x: 900, y: 600)), "somewhere new")
+        let next = (0..<8).map { _ in CGPoint(x: 800, y: 500) }
+        XCTAssertNil(PilotClaudeBrain.roundAgain(next, next: CGPoint(x: 800, y: 500)), "Next, again and again, is no round")
+        let two = (0..<8).map { CGPoint(x: $0 % 2 == 0 ? 100 : 300, y: 100) }
+        XCTAssertNil(PilotClaudeBrain.roundAgain(two, next: CGPoint(x: 100, y: 100)), "two places in turn is no round")
+    }
+
+    func testTheNotesAreShownAgainAsTheJobGoesOn() async throws {
+        let note = "The task: clear 3 rows within 2 minutes."
+        let look = Call(name: "key", input: #"{"text":"Left"}"#)
+        StubClaude.replies = [.calls([Call(name: "remember", input: #"{"text": "\#(note)"}"#, own: true), look])] + (0..<6).map { _ in .calls([look]) } + [.calls([Self.done])]
+        StubJev.answers = [StubJev.answer("more")]
+        try await run("read it and play", reflex: true)
+        let lastSent = String(describing: (StubClaude.bodies.last?["messages"] as? [[String: Any]])?.suffix(4) ?? [])
+        XCTAssertTrue(sentText.contains("What you've kept with `remember`"))
+        XCTAssertTrue(sentText.components(separatedBy: note).count >= 3, "kept, and shown again")
+        _ = lastSent
+    }
+
+    func testThePictureShowsTheWindowWhenTheWholeScreenWouldBeTooSmall() {
+        let big = CGRect(x: 0, y: 0, width: 2240, height: 1260)
+        let window = CGRect(x: 300, y: 60, width: 1550, height: 900)
+        let area = PilotController.focusArea(display: big, front: window)
+        XCTAssertEqual(area, window.insetBy(dx: -PilotController.focusMargin, dy: -PilotController.focusMargin))
+        XCTAssertNil(PilotController.focusArea(display: big, front: CGRect(x: 0, y: 25, width: 2240, height: 1200)), "it fills the screen")
+        XCTAssertNil(PilotController.focusArea(display: CGRect(x: 0, y: 0, width: 1280, height: 800), front: window), "the screen fits as it is")
+        XCTAssertNil(PilotController.focusArea(display: big, front: nil))
+    }
+
+    func testAPlaceWhereClicksChangeNothingIsLeftAloneEvenInAJobThatGoesOn() async throws {
+        let click = Call(name: "left_click", input: #"{"coordinate":[571,106]}"#)
+        let look = Call(name: "screenshot", input: "{}")
+        StubClaude.replies = [.calls([click, look]), .calls([click, look]), .calls([click]), .calls([Self.done])]
+        StubJev.answers = [StubJev.answer("more")]
+        let desk = FakeDesk()
+        desk.screenMoves = false
+        try await run("open the customers page", on: desk, reflex: true)
+        XCTAssertTrue(sentText.contains(PilotClaudeBrain.deadEnd))
+        XCTAssertEqual(desk.did.filter { if case .click = $0 { true } else { false } }.count, 2)
+    }
+
+    func testClaudeIsToldWhetherTheRequestWasTyped() async throws {
+        StubClaude.replies = [.calls([Self.done]), .calls([Self.done])]
+        StubJev.answers = [StubJev.answer("more")]
+        let desk = FakeDesk()
+        desk.typed = true
+        try await run("do the tasks on this page", on: desk, reflex: true)
+        XCTAssertTrue(sentText.contains(PilotClaudeBrain.typed))
+        desk.typed = false
+        desk.goesOnWithJob = false
+        try await run("next one", on: desk, history: ["User: do the tasks on this page"], reflex: true)
+        XCTAssertTrue(sentText.contains(PilotClaudeBrain.spoken))
+    }
+
     func testRememberIsReadAndOffered() {
         let call = APIToolCall(id: "1", name: "remember", arguments: #"{"text": "Rows must be cleared within 2 minutes."}"#)
         XCTAssertEqual(try? PilotClaudeAction.read(call).get(), .remember("Rows must be cleared within 2 minutes."))

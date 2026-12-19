@@ -122,6 +122,8 @@ final class FakeDesk: PilotDesk {
     /// The app `frontAppName` gives, for what's kept per app. Empty unless a test sets it.
     var appName = ""
     func frontAppName() -> String { appName }
+    var typed = false
+    var requestWasTyped: Bool { typed }
     var alsoHeard: String?
 }
 
