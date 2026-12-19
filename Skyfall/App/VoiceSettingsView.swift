@@ -43,7 +43,7 @@ struct VoiceSettingsView: View {
             } header: {
                 Text("Speaking")
             } footer: {
-                Text("Skyfall reads out its questions and what it tells you. While it speaks it still listens, and leaves its own words alone, so you can say “stop” at any time. If ElevenLabs or OpenRouter can't speak (no key, no connection, no credit left), the Mac's own voice reads the reply instead, and the session log says why.")
+                Text("Skyfall reads out its questions and what it tells you. While it speaks it still listens, and leaves its own words alone, so you can say “stop” at any time. If ElevenLabs or OpenRouter can't speak (no key, no connection, no credit left), the Mac's own voice reads the reply instead.")
             }
 
             switch speech.provider {

@@ -155,11 +155,11 @@ final class PilotSoundInbox: @unchecked Sendable {
 /// What was said, and what it's for.
 struct PilotHeard: Equatable, Sendable {
     enum Use: String, Sendable {
-        /// Something for Pilot to do, or nothing at all: that's found out with a look at the screen.
+        /// Something for Skyfall to do, or nothing at all: that's found out with a look at the screen.
         case request = "a request"
         case words = "words to type", newLine = "a new line", edit = "a change to the text"
-        /// About Pilot or the typing itself: not to be typed, and there's nothing to do.
-        case aside = "said to Pilot, nothing to do"
+        /// About Skyfall or the typing itself: not to be typed, and there's nothing to do.
+        case aside = "said to Skyfall, nothing to do"
     }
 
     /// How sure it is that the sentence is complete as it stands, from 0 to 1.

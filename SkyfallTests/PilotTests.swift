@@ -998,6 +998,28 @@ final class PilotSessionLogTests: XCTestCase {
 
     private let frame = PilotEncodedFrame(jpeg: Data([0xFF, 0xD8, 0xFF]), pixelSize: CGSize(width: 1000, height: 600), displayBounds: CGRect(x: 0, y: 0, width: 1000, height: 600), capturedAt: Date(), sequence: 1)
 
+    /// Outside developer mode a session is followed as usual, but nothing at all is written.
+    func testASessionLogThatKeepsNothingWritesNothing() throws {
+        let log = try XCTUnwrap(PilotSessionLog(keeps: false, header: ["Test"], in: folder))
+        let recorder = PilotSessionRecorder(log: log)
+        let scene = PilotScene(appName: "Draw", elements: [element(23, "AXButton", "Pencil (P)")])
+        recorder.begin("draw a figure", source: "voice", task: "draw a figure", isAnswer: false)
+        recorder.beginStep(1, scene: scene, frame: frame)
+        recorder.input(system: "SYSTEM", text: "EXACT MODEL TEXT", thinking: "Medium")
+        recorder.end("done")
+        recorder.finishSession(reason: "test")
+        log.close(reason: "test")
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: folder.path), [])
+    }
+
+    func testLookOptionsAreOffByDefault() {
+        let settings = PilotSettings()
+        XCTAssertFalse(settings.cursorEffects)
+        XCTAssertFalse(settings.edgeGlow)
+        XCTAssertFalse(settings.hideFromCaptures)
+        XCTAssertFalse(settings.showTimings)
+    }
+
     func testShortLogTellsTheStoryAndDetailsHoldTheRest() throws {
         let log = try XCTUnwrap(PilotSessionLog(header: ["Test"], in: folder))
         let recorder = PilotSessionRecorder(log: log)

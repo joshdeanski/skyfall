@@ -1,7 +1,8 @@
 import Foundation
 
-/// The files of one Pilot session (from opening the capsule until it's closed or Skyfall quits),
-/// kept in ~/Library/Logs/Skyfall/Sessions so a run can be reviewed afterwards:
+/// The files of one session (from opening the capsule until it's closed or Skyfall quits), kept
+/// in ~/Library/Logs/Skyfall/Sessions so a run can be reviewed afterwards. Developer mode only
+/// (`SkyfallDeveloper`): otherwise the session is followed the same way, but nothing is written.
 ///
 /// - `Pilot <date>.txt`: the short, readable log. One block per request, a few lines per step.
 /// - `Pilot <date> details/`: everything else. `details.txt` (tokens and cost at the top, then every event), and for each step
@@ -20,22 +21,29 @@ final class PilotSessionLog: @unchecked Sendable {
 
     let url: URL
     let detailsFolder: URL
-    private let handle: FileHandle
+    /// Off outside developer mode: the session is followed as usual (steps, spend), but nothing is written.
+    let keeps: Bool
+    private let handle: FileHandle?
     private let detailsHandle: FileHandle?
     /// Writes over the room kept at the top of details.txt, so it's right even if Skyfall crashes.
     private let topHandle: FileHandle?
     private let started = Date()
     private let queue = DispatchQueue(label: "skyfall.sessionlog", qos: .utility)
 
-    init?(header: [String], in folder: URL = PilotSessionLog.folder) {
+    init?(keeps: Bool = true, header: [String], in folder: URL = PilotSessionLog.folder) {
+        self.keeps = keeps
         let fm = FileManager.default
-        try? fm.createDirectory(at: folder, withIntermediateDirectories: true)
         let formatter = DateFormatter()
         formatter.locale = Locale(identifier: "en_US_POSIX")
         formatter.dateFormat = "yyyy-MM-dd HH.mm.ss"
         let name = "Skyfall \(formatter.string(from: started))"
         url = folder.appendingPathComponent(name + ".txt")
         detailsFolder = folder.appendingPathComponent(name + Self.detailsSuffix, isDirectory: true)
+        guard keeps else {
+            handle = nil; detailsHandle = nil; topHandle = nil
+            return
+        }
+        try? fm.createDirectory(at: folder, withIntermediateDirectories: true)
         guard fm.createFile(atPath: url.path, contents: nil, attributes: [.posixPermissions: 0o600]),
               let handle = try? FileHandle(forWritingTo: url) else { return nil }
         self.handle = handle
@@ -56,7 +64,7 @@ final class PilotSessionLog: @unchecked Sendable {
     func write(_ text: String, timestamp: Bool = true) {
         let data = line(text, timestamp: timestamp)
         queue.async { [handle, detailsHandle] in
-            try? handle.write(contentsOf: data)
+            try? handle?.write(contentsOf: data)
             try? detailsHandle?.write(contentsOf: data)
         }
     }
@@ -83,7 +91,7 @@ final class PilotSessionLog: @unchecked Sendable {
     /// Appends to the short log only (for text whose parts are already in the details).
     func writeShort(_ text: String, timestamp: Bool = true) {
         let data = line(text, timestamp: timestamp)
-        queue.async { [handle] in try? handle.write(contentsOf: data) }
+        queue.async { [handle] in try? handle?.write(contentsOf: data) }
     }
 
     /// Appends to the details only.
@@ -94,6 +102,7 @@ final class PilotSessionLog: @unchecked Sendable {
 
     /// Adds a text file to the details folder, or appends to it.
     func appendFile(_ name: String, _ text: String) {
+        guard keeps else { return }
         let file = detailsFolder.appendingPathComponent(name)
         let data = Data((PilotLogPrivacy.masked(text) + "\n").utf8)
         queue.async {
@@ -108,6 +117,7 @@ final class PilotSessionLog: @unchecked Sendable {
     }
 
     func saveFile(_ name: String, _ data: Data) {
+        guard keeps else { return }
         let file = detailsFolder.appendingPathComponent(name)
         queue.async { try? data.write(to: file) }
     }
@@ -115,7 +125,7 @@ final class PilotSessionLog: @unchecked Sendable {
     func close(reason: String) {
         write("Session ended (\(reason)) after \(Self.offset(Date().timeIntervalSince(started))).")
         queue.sync {
-            try? handle.close()
+            try? handle?.close()
             try? detailsHandle?.close()
             try? topHandle?.close()
         }

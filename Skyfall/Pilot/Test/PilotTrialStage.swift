@@ -22,7 +22,7 @@ final class PilotTrialStager {
 
     static let editor = "com.apple.TextEdit", notes = "com.apple.Notes"
     /// What the practice note says between tests.
-    nonisolated static let practiceNote = "Pilot practice note\nUsed for testing Skyfall. You can delete it."
+    nonisolated static let practiceNote = "Skyfall practice note\nUsed for testing Skyfall. You can delete it."
     /// The practice note as it was last seen. nil until there is one.
     private var noteText: String?
     /// Whether this trial is about the note.
@@ -462,7 +462,7 @@ final class PilotTrialStager {
         if notesWindow == nil { notesWindow = frame }
         let open = await Task.detached { PilotTrialEyes.note(pid)?.raw }.value
         // Only ever written in when it's certainly the test's own.
-        let isOurs = open.map { $0.isEmpty || $0.hasPrefix("Pilot practice note") || $0 == noteText } ?? false
+        let isOurs = open.map { $0.isEmpty || $0.hasPrefix("Skyfall practice note") || $0.hasPrefix("Pilot practice note") || $0 == noteText } ?? false
         if !isOurs || lostNote {
             let chosen = await Task.detached { if case .success(let trail) = PilotMenus.locate(["File", "New Note"], in: pid), let item = trail.last { PilotMenus.choose(item).ok } else { false } }.value
             guard chosen else { throw Problem(what: "a new note couldn't be made") }

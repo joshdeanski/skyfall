@@ -430,7 +430,7 @@ enum PilotUtterance {
     static func endsDictation(_ raw: String) -> Bool {
         let words = PilotEchoFilter.words(raw), thing: Set<String> = ["dictation", "dictating"]
         let ending: Set<String> = ["stop", "end", "exit", "quit", "leave", "finish", "finished", "cancel", "close", "off", "out", "done", "over", "disable", "deactivate"]
-        let around: Set<String> = ["the", "this", "that", "mode", "please", "now", "ok", "okay", "can", "you", "turn", "switch", "get", "of", "with", "is", "i'm", "im", "i", "m", "am", "pilot", "just"]
+        let around: Set<String> = ["the", "this", "that", "mode", "please", "now", "ok", "okay", "can", "you", "turn", "switch", "get", "of", "with", "is", "i'm", "im", "i", "m", "am", "skyfall", "pilot", "just"]
         return words.contains(where: thing.contains) && words.contains(where: ending.contains) && words.allSatisfy { thing.contains($0) || ending.contains($0) || around.contains($0) }
             && !saysNotToStop(raw.lowercased())
     }

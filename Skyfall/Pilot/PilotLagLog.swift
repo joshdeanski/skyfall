@@ -3,7 +3,7 @@ import Darwin
 import Foundation
 
 /// Times opening and closing Pilot and muting and unmuting the mic, to find where the lag is.
-/// Each one becomes a block in ~/Library/Logs/Skyfall/Lag.log:
+/// In developer mode, each one becomes a block in ~/Library/Logs/Skyfall/Lag.log:
 ///
 /// - how long after the key or click it began (from the event's own time),
 /// - every step, at its time since the start and how long it took,
@@ -51,6 +51,8 @@ enum PilotLagLog {
             current.lines.append("  (cut short: \(what) came next)")
             finish(current)
         }
+        // Only timed in developer mode: otherwise nothing is written down.
+        guard SkyfallDeveloper.isOn else { return }
         let trace = Trace(what: what, start: now)
         current = trace
         trace.lines.append(trigger(now: now))

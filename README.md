@@ -12,6 +12,9 @@ Skyfall lives in the menu bar. Press **⌃⌥Space** to open it; you can change 
 > you asked it to (with **safety pauses** on in Settings, that's also enforced in code), it never types
 > passwords, and it hands CAPTCHAs back to you. Moving the mouse while it works stops it at once.
 
+<p align="center"><a href="Design/Video/play-game.mp4"><img src="Design/Video/play-game-poster.jpg" width="800" alt="Skyfall opening Townscaper in the browser and building a little island town by itself"></a></p>
+<p align="center"><em>Skyfall opens Townscaper and builds a little town by itself. Click to watch (44 s, with sound).</em></p>
+
 ## What it can do
 
 - **Do things for you:** "open my notes and add milk to the shopping list", "find a cheap pair of headphones",
@@ -22,7 +25,7 @@ Skyfall lives in the menu bar. Press **⌃⌥Space** to open it; you can change 
   to the end.
 - **Keep going:** "switch between these two every 15 seconds until I say stop", "play until the game's over".
 - **Learn your apps:** when something in an app takes it more than one try, it keeps a line on what worked
-  and is told it next time. The notes stay on your Mac; see or forget them in Settings → Look & Logs.
+  and is told it next time. The notes stay on your Mac; see or forget them in Settings → Look.
 - **Read its replies out** in the Mac's voice, an ElevenLabs voice or an OpenRouter one. Start talking and it
   stops.
 - **Type what you say** into the text box you're in, and edit it by voice ("make that a list"). Off by
@@ -74,10 +77,20 @@ again after each rebuild. To keep them, sign with your own certificate: copy
   time you ask for something.
 - **ElevenLabs** or **OpenRouter**, if you chose one for the voice, gets the text of each reply that's read out.
 - Nothing else leaves your Mac. Speech is turned into words on your Mac. Keys are kept in your Keychain.
-- Each session is logged in `~/Library/Logs/Skyfall` (screenshots in it are deleted after 7 days), so you
-  can see what it heard, saw and did. Logs never leave your Mac.
+- Nothing you say or see is logged. The only thing Skyfall writes down is short notes on how apps work, kept
+  on your Mac; see or forget them in Settings → Look.
 
 ## Testing
+
+Logs and tests are for working on Skyfall, so they're off unless developer mode is on:
+
+```bash
+defaults write io.github.joshdeanski.skyfall developerMode -bool YES
+```
+
+Then reopen Skyfall. Each session is logged in `~/Library/Logs/Skyfall` (screenshots in it are deleted after
+7 days), and Settings and the menu bar get Logs and Test Skyfall. `Scripts/test-skyfall.sh` turns it on for
+its own runs. `defaults delete io.github.joshdeanski.skyfall developerMode` turns it off again.
 
 - **Unit tests:** `xcodebuild test -project Skyfall.xcodeproj -scheme Skyfall -destination platform=macOS`
   (run `xcodegen generate` first). They open a copy of the app, so don't type while they run.

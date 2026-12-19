@@ -44,8 +44,12 @@ final class SkyfallShortcutTests: XCTestCase {
     func testNeedsCommandControlOrOption() {
         XCTAssertEqual(key(kVK_ANSI_K, []).refusal(reserved: []), .needsModifier)
         XCTAssertEqual(key(kVK_ANSI_K, [.shift]).refusal(reserved: []), .needsModifier)
-        XCTAssertEqual(key(kVK_F5, []).refusal(reserved: []), .needsModifier)
         XCTAssertEqual(key(kVK_Space, [.shift]).refusal(reserved: []), .needsModifier)
+    }
+
+    /// A function key works on its own: it never fires while typing.
+    func testAFunctionKeyNeedsNothingElse() {
+        XCTAssertNil(key(kVK_F5, []).refusal(reserved: []))
     }
 
     func testNeverCommandSpace() {

@@ -172,8 +172,9 @@ final class PilotClaudeBrainTests: XCTestCase {
         XCTAssertNil(tools[0]["name"], "the toolset entry takes no name")
         XCTAssertEqual((tools[0]["configs"] as? [String: Any])?.count, 5)
         XCTAssertEqual(tools.dropFirst().compactMap { $0["name"] as? String }, ["open", "drag_path", "confirm", "menu", "place_window", "wait_exactly", "let_them_read", "draw", "erase", "done"])
-        XCTAssertEqual((body["thinking"] as? [String: String])?["type"], "adaptive")
-        XCTAssertEqual((body["output_config"] as? [String: String])?["effort"], "low")
+        // No thinking before acting unless the job struggles or has a goal (PilotJobMemory.thinks).
+        XCTAssertEqual((body["thinking"] as? [String: String])?["type"], "between_tools")
+        XCTAssertNil((body["output_config"] as? [String: String])?["effort"])
         let first = content(body, 0)
         XCTAssertEqual(first.map { $0["type"] as? String }, ["text", "image"], "the words come before the picture")
         XCTAssertTrue((first[0]["text"] as? String ?? "").contains("Installed apps: Paper"))
@@ -296,11 +297,13 @@ final class PilotClaudeBrainTests: XCTestCase {
     }
 
     /// Told not to think at all, Claude explains itself first and starts almost a second later.
-    func testClaudeThinksALittle() async throws {
+    /// A job doesn't think before acting at first: thinking was most of each step's wait.
+    func testClaudeDoesNotThinkUntilItHasTo() async throws {
         StubClaude.replies = [.calls([.init(name: "done", input: "{}", own: true)])]
         _ = try await run(on: FakeDesk())
-        XCTAssertEqual((StubClaude.bodies[0]["thinking"] as? [String: String])?["type"], "adaptive")
-        XCTAssertEqual((StubClaude.bodies[0]["output_config"] as? [String: String])?["effort"], "low")
+        XCTAssertEqual((StubClaude.bodies[0]["thinking"] as? [String: String])?["type"], "between_tools")
+        XCTAssertNil((StubClaude.bodies[0]["output_config"] as? [String: String])?["effort"])
+        XCTAssertEqual((PilotClaudeBrain.thinking.fields(for: "claude-sonnet-5-5")["thinking"] as? [String: String])?["type"], "adaptive")
         XCTAssertEqual((AnthropicThinking.off.fields(for: "claude-sonnet-5-5")["thinking"] as? [String: String])?["type"], "between_tools")
         XCTAssertEqual((AnthropicThinking.off.fields(for: "claude-haiku-5-5")["thinking"] as? [String: String])?["type"], "disabled")
     }

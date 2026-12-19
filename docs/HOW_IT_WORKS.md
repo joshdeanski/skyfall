@@ -71,7 +71,7 @@ Smaller models don't always keep to their instructions, so what matters is enfor
   a line for next time in `done`'s `learned` ("App: what worked"). The next job in that app gets those lines
   with its menus (`PilotAppNotes`, kept in Skyfall's Application Support folder, up to 20 per app; a note about
   the same thing as an older one takes its place, so one tip said seven ways can't push the rest out). Nothing
-  about any app is written into Skyfall; Settings → Look & Logs shows the notes or forgets them. A quick
+  about any app is written into Skyfall; Settings → Look shows the notes or forgets them. A quick
   model also reads the job's steps in the background after a couple of failed ones, and when the user stops a
   job, and keeps what worked; a note made during a job is told to Claude on its next step, so a long job
   doesn't repeat its mistake. Claude is never held up for it.
@@ -148,6 +148,15 @@ Skyfall waits in the menu bar all day, so it holds little while it does (about 2
   Replay real requests with `-pilotReplay <spec.json>` (see `PilotReplay.swift`) to measure a change.
 - Claude almost never puts `done` in the same reply as its last action, however it's asked: of 439 replies
   that acted, 28 did. Each job's confirming step is an extra reply, so that reply has to be quick.
+
+## Logs and developer mode
+
+Nothing is logged for people who use Skyfall: only the app notes above are kept. Developer mode
+(`SkyfallDeveloper`, `defaults write io.github.joshdeanski.skyfall developerMode -bool YES`) turns on the
+logs in `~/Library/Logs/Skyfall`: a session log per opening (`PilotSessionLog`, `PilotSessionRecorder`) with
+a details folder of every screenshot and exactly what the model was sent (deleted after 7 days), `Lag.log`
+for opening and closing (`PilotLagLog`), and test reports. It also shows Logs and Test Skyfall in Settings
+and the menu bar. The screen test turns it on for its own runs.
 
 ## The screen test
 

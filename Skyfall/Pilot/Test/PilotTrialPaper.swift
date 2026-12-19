@@ -81,7 +81,7 @@ enum PilotTrialPaper {
         }.joined()
         let verdict = report.stopped.map { "Stopped: \(safe($0))." } ?? (report.isGoodEnough ? "This build is good enough to use." : "This build isn't good enough yet.")
         return """
-        <!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Pilot test</title><style>
+        <!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Skyfall test</title><style>
         :root{color-scheme:light dark;--line:light-dark(#dcdce0,#3a3a3d);--soft:light-dark(#65656b,#a0a0a6);--good:light-dark(#11783a,#5fd08a);--bad:light-dark(#b42318,#ff8a7d)}
         body{font:16px/1.5 -apple-system,sans-serif;max-width:1060px;margin:0 auto;padding:36px 22px 90px}h1{font-size:30px;margin:0 0 4px}h2{font-size:20px;margin:38px 0 8px}.soft{color:var(--soft);font-weight:400}
         .good{color:var(--good)}.bad{color:var(--bad)}dl{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:20px 28px;margin:28px 0}dt{color:var(--soft)}dd{margin:0;font-size:27px;font-weight:600;font-variant-numeric:tabular-nums}dd small{display:block;font-size:14px;font-weight:400}

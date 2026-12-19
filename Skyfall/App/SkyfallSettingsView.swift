@@ -268,21 +268,11 @@ private struct GeneralSettings: View {
     var body: some View {
         Form {
             Section {
-                HStack(spacing: 14) {
-                    Image(nsImage: NSApp.applicationIconImage)
-                        .resizable()
-                        .interpolation(.high)
-                        .frame(width: 52, height: 52)
-                        .accessibilityHidden(true)
-                    VStack(alignment: .leading, spacing: 3) {
-                        Text("Skyfall").font(.title3.weight(.semibold))
-                        Text("Tell Skyfall what to do, by talking or typing, and watch it use your Mac. Move the mouse to take over at any time; press Esc twice to stop.")
-                            .font(.callout)
-                            .foregroundStyle(.secondary)
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
-                }
-                .padding(.vertical, 4)
+                Text("Tell Skyfall what to do, by talking or typing, and watch it use your Mac. Move the mouse to take over at any time; press Esc twice to stop.")
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.vertical, 2)
                 ShortcutRecorderRow()
                 Toggle("Open at login", isOn: $launchAtLogin)
                     .onChange(of: launchAtLogin) { _, on in LaunchAtLogin.set(on) }
@@ -447,18 +437,26 @@ private struct LookSettings: View {
             }
             Section {
                 Toggle("Show timings for each step", isOn: binding(\.showTimings))
-                Button("Open the latest session log") { SkyfallLogs.openLatestSession() }
-                Button("Show session logs in Finder") { SkyfallLogs.reveal(SkyfallLogs.sessions) }
-                Button("Show test reports in Finder") { SkyfallLogs.reveal(PilotTrialRunner.folder) }
                 Button("Show what Skyfall learned about apps") {
                     try? FileManager.default.createDirectory(at: PilotAppNotes.folder, withIntermediateDirectories: true)
                     SkyfallLogs.reveal(PilotAppNotes.folder)
                 }
                 Button("Forget what Skyfall learned about apps", role: .destructive) { PilotAppNotes.forgetAll() }
             } header: {
-                Text("Logs")
+                Text("Details")
             } footer: {
-                Text("Each time Skyfall is open, it keeps a log of what it heard, saw and did in ~/Library/Logs/Skyfall. Screenshots in it are deleted after 7 days. Logs never leave your Mac.")
+                Text("Skyfall keeps short notes on how apps work, to be quicker in them next time. They stay on your Mac.")
+            }
+            if SkyfallDeveloper.isOn {
+                Section {
+                    Button("Open the latest session log") { SkyfallLogs.openLatestSession() }
+                    Button("Show session logs in Finder") { SkyfallLogs.reveal(SkyfallLogs.sessions) }
+                    Button("Show test reports in Finder") { SkyfallLogs.reveal(PilotTrialRunner.folder) }
+                } header: {
+                    Text("Logs (developer mode)")
+                } footer: {
+                    Text("Each time Skyfall is open, it keeps a log of what it heard, saw and did in ~/Library/Logs/Skyfall. Screenshots in it are deleted after 7 days. Logs never leave your Mac.")
+                }
             }
         }
         .formStyle(.grouped)

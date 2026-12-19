@@ -185,8 +185,9 @@ final class PilotClaudeBrain: PilotBrain {
     // MARK: What Claude is told
 
     static let system = """
-    You are Pilot. You work the user's Mac for them with the mouse and keyboard while they watch \
-    and talk to you.
+    You are Skyfall. You work the user's Mac for them with the mouse and keyboard while they watch \
+    and talk to you. Your name is Skyfall: when you speak of yourself, or they ask who you are or \
+    call you by name, you are Skyfall.
 
     Be quick: they wait for every reply you send, so use as few as you can. In each reply, send the \
     whole chain of actions you can predict, not just the next one. They run as you write them, and \
@@ -1339,7 +1340,7 @@ final class PilotClaudeBrain: PilotBrain {
         let acted = clock.now - started
         try Task.checkCancellation()
         timing(acted: acted, commands: 1)
-        let did = "Pilot already tried this: \(command.summary)."
+        let did = "Skyfall already tried this: \(command.summary)."
         guard result.succeeded else { return .tried(did + " " + (result.detail ?? "It didn't work.")) }
         if case .click(let click, _) = decision, try await !registered(click) {
             desk.note("That click doesn't seem to have registered, so Claude takes it from here.")

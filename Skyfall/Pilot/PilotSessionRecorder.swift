@@ -69,7 +69,7 @@ final class PilotSessionRecorder {
         requests.append(request)
         isOpen = true
         log.write("\n━━ Request \(request.number) (\(source)): \(words)", timestamp: false)
-        if isAnswer { log.write("Taken as the answer to Pilot's question.") }
+        if isAnswer { log.write("Taken as the answer to Skyfall's question.") }
         if let similar = request.similarTo { log.write("Sounds like request \(similar) again: you may be repeating yourself.") }
         if task != words { log.write("Task given to the model:\n" + task) }
     }

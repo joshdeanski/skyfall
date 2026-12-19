@@ -97,7 +97,7 @@ enum SettingsSection: String, CaseIterable, Identifiable, Sendable {
         case .general: "General"
         case .pilot: "Listening & Behaviour"
         case .voice: "Voice"
-        case .look: "Look & Logs"
+        case .look: SkyfallDeveloper.isOn ? "Look & Logs" : "Look"
         }
     }
     var symbol: String {

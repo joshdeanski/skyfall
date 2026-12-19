@@ -606,7 +606,7 @@ final class PilotController {
         // A menu bar app with no window of its own in front is put to sleep by macOS (App Nap): its timers
         // slow down, and a mic that was starting answered 24 s late (18 December 2026). Not while it's open.
         if awake == nil { awake = ProcessInfo.processInfo.beginActivity(options: [.userInitiated, .latencyCritical], reason: "Skyfall is open") }
-        PilotLagLog.begin("Open Pilot")
+        PilotLagLog.begin("Open Skyfall")
         permissionProblem = Self.permissionProblem()
         PilotLagLog.step("checked permissions")
         if !PilotInput.isTrusted() {
@@ -644,13 +644,13 @@ final class PilotController {
 
     func dismiss() {
         listenAgain?.cancel()
-        PilotLagLog.begin("Close Pilot")
-        endDictation("Pilot was closed")
+        PilotLagLog.begin("Close Skyfall")
+        endDictation("Skyfall was closed")
         endSessionLog(reason: "capsule closed")
         PilotLagLog.step("session log closed")
         PilotAccessibility.restoreAccessibility()
         PilotLagLog.step("accessibility settings put back")
-        if isRunning { noteStopped("the user closed Pilot") }
+        if isRunning { noteStopped("the user closed Skyfall") }
         steering.reset()
         runTask?.cancel()
         endingRun = runTask ?? endingRun
@@ -1168,7 +1168,7 @@ final class PilotController {
         let bounds = overlay.displayBounds
         let name = Bundle.main.infoDictionary?["CFBundleDisplayName"] as? String ?? "Skyfall"
         let build = Bundle.main.infoDictionary?["SkyfallBuild"] as? String ?? ""
-        sessionLog = PilotSessionLog(header: [
+        sessionLog = PilotSessionLog(keeps: SkyfallDeveloper.isOn, header: [
             "\(name) \(version)\(build.isEmpty ? "" : " (\(build))") · macOS \(ProcessInfo.processInfo.operatingSystemVersionString)",
             "Brain: \(brainDescription())",
             "Display: \(Int(bounds.width))×\(Int(bounds.height)) pt · pointer \(settings.pointerSpeed.title) · safety pauses \(settings.safetyPauses ? "on (\(Int(settings.confirmationSeconds)) s)" : "off")",
@@ -1386,7 +1386,7 @@ final class PilotController {
             }
         case .takeover:
             guard isRunning, phase != .confirming else { return }
-            sessionLog?.write("User clicked, scrolled or typed while Pilot was acting: stopping.")
+            sessionLog?.write("User clicked, scrolled or typed while Skyfall was acting: stopping.")
             stop(reason: "You took over", cause: "you clicking, scrolling or typing")
         }
     }
@@ -1955,6 +1955,7 @@ final class PilotController {
 
 
     private func prepareLog() {
+        guard SkyfallDeveloper.isOn else { return }
         let folder = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Logs/Skyfall", isDirectory: true)
         try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         logFile = folder.appendingPathComponent("skyfall.log")
@@ -1962,7 +1963,7 @@ final class PilotController {
 
     private func writeLog(_ text: String) {
         sessionLog?.detail(text)
-        guard let logFile else { return }
+        guard let logFile, SkyfallDeveloper.isOn else { return }
         let line = ISO8601DateFormatter().string(from: Date()) + " " + text + "\n"
         if let handle = try? FileHandle(forWritingTo: logFile) {
             handle.seekToEndOfFile()

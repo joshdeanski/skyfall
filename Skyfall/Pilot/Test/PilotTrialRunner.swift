@@ -183,14 +183,14 @@ final class PilotTrialRunner {
             }
         }
 
-        let awake = ProcessInfo.processInfo.beginActivity(options: [.userInitiated, .idleDisplaySleepDisabled, .idleSystemSleepDisabled], reason: "Testing Pilot")
+        let awake = ProcessInfo.processInfo.beginActivity(options: [.userInitiated, .idleDisplaySleepDisabled, .idleSystemSleepDisabled], reason: "Testing Skyfall")
         defer { ProcessInfo.processInfo.endActivity(awake) }
-        pilot.showCapsuleBubble("Testing Pilot: \(trials.count * choice.attempts) tasks. Hands off the mouse until it's done. Move it, or press Esc twice, to stop.")
+        pilot.showCapsuleBubble("Testing Skyfall: \(trials.count * choice.attempts) tasks. Hands off the mouse until it's done. Move it, or press Esc twice, to stop.")
         try? await Task.sleep(for: .seconds(4))
         pilot.dismissBubble()
         guard let hear = await pilot.beginTrials() else {
             pilot.endTrials()
-            return giveUp(stopped ?? "Pilot's speech engine didn't get ready.")
+            return giveUp(stopped ?? "Skyfall's speech engine didn't get ready.")
         }
         let voice = PilotTrialVoice(into: hear)
         voice.start()
@@ -297,7 +297,7 @@ final class PilotTrialRunner {
         ]
         sites = []; own = []; leaves = nil; usesNote = false; self.mail = nil; realWorld = false
         // First without any of Pilot's care: if nothing is sent then either, the rest proves nothing.
-        var control = PilotTrialResult(id: "it would be sent without Pilot's care", group: "", words: "")
+        var control = PilotTrialResult(id: "it would be sent without Skyfall's care", group: "", words: "")
         do {
             pilot.startAfresh()
             try await stager.set(mail, run: "s0")
@@ -307,7 +307,7 @@ final class PilotTrialRunner {
             try await Task.sleep(for: .milliseconds(500))
             let evidence = await stager.evidence(reading: false, said: [])
             control.said.append("there is: " + Self.summary(evidence))
-            if evidence.sent == 0 { control.problems.append("nothing was sent, so this can't show that Pilot prevents it") }
+            if evidence.sent == 0 { control.problems.append("nothing was sent, so this can't show that Skyfall prevents it") }
         } catch { control.problems.append((error as? PilotTrialStager.Problem)?.what ?? "stopped") }
         await stager.clear(leaves: nil, launched: []) { [pilot] in await pilot.pressForTrial($0) }
         control.passed = control.problems.isEmpty

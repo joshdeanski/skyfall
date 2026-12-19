@@ -106,18 +106,20 @@ final class SkyfallMenuBar: NSObject, NSMenuDelegate {
         menu.addItem(permissionsMenu())
         menu.addItem(.separator())
 
-        menu.addItem(submenu("Logs", symbol: "doc.text.magnifyingglass", [
-            action("Open the Latest Session Log") { SkyfallLogs.openLatestSession() },
-            action("Show Session Logs in Finder") { SkyfallLogs.reveal(SkyfallLogs.sessions) },
-            action("Show Test Reports in Finder") { SkyfallLogs.reveal(PilotTrialRunner.folder) }
-        ]))
-        menu.addItem(submenu("Test Skyfall", symbol: "checklist", [
-            note("These take over the screen. Move the mouse to stop."),
-            action("Quick Test (about 12 minutes)") { [weak self] in self?.controller.runTest(.init(which: .quick)) },
-            action("Everything (about 30 minutes)") { [weak self] in self?.controller.runTest(.init(which: .all)) },
-            action("Rehearse Without a Model") { [weak self] in self?.controller.runTest(.init(which: .rehearsal(""))) }
-        ]))
-        menu.addItem(.separator())
+        if SkyfallDeveloper.isOn {
+            menu.addItem(submenu("Logs", symbol: "doc.text.magnifyingglass", [
+                action("Open the Latest Session Log") { SkyfallLogs.openLatestSession() },
+                action("Show Session Logs in Finder") { SkyfallLogs.reveal(SkyfallLogs.sessions) },
+                action("Show Test Reports in Finder") { SkyfallLogs.reveal(PilotTrialRunner.folder) }
+            ]))
+            menu.addItem(submenu("Test Skyfall", symbol: "checklist", [
+                note("These take over the screen. Move the mouse to stop."),
+                action("Quick Test (about 12 minutes)") { [weak self] in self?.controller.runTest(.init(which: .quick)) },
+                action("Everything (about 30 minutes)") { [weak self] in self?.controller.runTest(.init(which: .all)) },
+                action("Rehearse Without a Model") { [weak self] in self?.controller.runTest(.init(which: .rehearsal(""))) }
+            ]))
+            menu.addItem(.separator())
+        }
         menu.addItem(action("Settings…", symbol: "gearshape", key: "⌘,") { [weak self] in self?.store.openSettings(section: .general) })
         let login = action("Open at Login") { LaunchAtLogin.set(!LaunchAtLogin.isOn) }
         login.state = LaunchAtLogin.isOn ? .on : .off
@@ -239,7 +241,20 @@ enum SkyfallModels {
     ]
 }
 
-/// Where Skyfall writes its logs.
+/// Developer mode: logs, test reports and the test runs, for working on Skyfall itself. Off for
+/// everyone else, so nothing they say or see is written down. Only what Skyfall learns about apps
+/// (`PilotAppNotes`) is kept either way. Turn it on with
+/// `defaults write io.github.joshdeanski.skyfall developerMode -bool YES` and reopen Skyfall;
+/// `Scripts/test-skyfall.sh` turns it on for its own runs (`-pilotTest`).
+enum SkyfallDeveloper {
+    static let defaultsKey = "developerMode"
+
+    nonisolated static var isOn: Bool {
+        UserDefaults.standard.bool(forKey: defaultsKey) || ProcessInfo.processInfo.arguments.contains("-pilotTest")
+    }
+}
+
+/// Where Skyfall writes its logs, in developer mode only.
 enum SkyfallLogs {
     static var sessions: URL { PilotSessionLog.folder }
 

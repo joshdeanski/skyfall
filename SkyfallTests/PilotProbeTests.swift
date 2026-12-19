@@ -41,7 +41,7 @@ final class PilotProbeTests: XCTestCase {
         }
     }
 
-    /// How Notes shows its text. Makes one note of its own, and leaves it as "Pilot practice note".
+    /// How Notes shows its text. Makes one note of its own, and leaves it as "Skyfall practice note".
     /// It writes only where the text is known to be that note's. `TEST_RUNNER_PILOT_NOTES=<file>`.
     func testHowNotesTellsItsText() async throws {
         guard let out = ProcessInfo.processInfo.environment["PILOT_NOTES"] else { throw XCTSkip("only on request") }
@@ -123,7 +123,7 @@ final class PilotProbeTests: XCTestCase {
         _ = select(0, (text()! as NSString).length); _ = insert("Trip\nOne sentence. Two."); _ = select(5, 18); try await menu(["Format", "Body"]); _ = select(23, 0)
         try await show("no list"); try await input.press("return"); try await show("Return after text")
         _ = select(0, (text()! as NSString).length)
-        say("\(insert("Pilot practice note\nUsed for testing Skyfall. You can delete it."))")
+        say("\(insert("Skyfall practice note\nUsed for testing Skyfall. You can delete it."))")
         try await show("left like this")
     }
 }
