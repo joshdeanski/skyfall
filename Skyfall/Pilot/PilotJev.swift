@@ -312,6 +312,16 @@ final class PilotJev {
         "criteria": ["true": "They want to be shown it part by part, with time to see each part, from the start or from where it is.",
                      "false": "They want something done, opened, found or changed, a single thing shown, or only for what's already going on to keep going."]
     ]
+    /// "Actually, put it back the way it was", after switching to dark mode: the quick click chose Light,
+    /// but it had been Auto (19 December 2026). Only Claude knows how things were. On jev-1.16.0, five
+    /// such requests were 0.98 and up; "go back to the previous page" and nine others 0.06 and under.
+    static let back: [String: Any] = [
+        "type": "noul",
+        "instructions": "Does `user_said` ask to undo something, or to put something back to how it was before?",
+        "criteria": ["true": "To do it you'd need to know how things were before, because it says to go back, undo or restore without naming the result.",
+                     "false": "It says what it wants, such as a setting, a page or a button, even one called back or previous."]
+    ]
+
     static let untilStopped: [String: Any] = [
         "type": "noul",
         "instructions": "Does `user_said` ask for something to go on and on, with no end other than the user saying stop?",
@@ -394,6 +404,7 @@ final class PilotJev {
         questions["timed"] = timed
         questions["to_an_end"] = toAnEnd
         questions["risky"] = ["type": "noul", "instructions": "Would doing what `user_said` asks send, post or publish something, pay, delete, or do something else that is hard to undo?"]
+        questions["back"] = Self.back
         questions["little"] = ["type": "noul", "instructions": "Does `user_said` ask for only a small amount, such as a bit or a little?"]
         questions["thing"] = ["type": "box", "instructions": "the one thing in `screen` that `user_said` wants to be shown"]
         questions["thing_seen"] = ["type": "noul", "instructions": "Does `screen` show the thing that `user_said` wants to be shown?"]
@@ -494,6 +505,10 @@ final class PilotJev {
         guard kind.confidence >= Self.sureOfKind else { return .think }
         switch kind.choice {
         case "click":
+            if let back = answers["back"]?.yes, back >= Self.yes {
+                desk.note(String(format: "Jev: it goes back to how things were (%.2f), which only Claude knows.", back))
+                return .think
+            }
             // Clicking a switch that's already set would undo it: that needs a proper look.
             if let already = answers["already"]?.yes, already > Self.no {
                 desk.note(String(format: "Jev: it may already be so (%.2f), so Claude looks first.", already))

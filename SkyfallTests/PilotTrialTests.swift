@@ -16,7 +16,8 @@ final class PilotTrialTests: XCTestCase {
             XCTAssertEqual(trial.wants.isEmpty, trial.nothing, trial.id)
         }
         XCTAssertEqual(Set(trials.map(\.group)).count, PilotTrial.Group.allCases.count)
-        XCTAssertEqual(Set(trials.filter(\.quick).map(\.group)).count, PilotTrial.Group.allCases.count, "the quick run has something of everything")
+        // The real world is only run when asked for.
+        XCTAssertEqual(Set(trials.filter(\.quick).map(\.group)), Set(PilotTrial.Group.allCases).subtracting([.realWorld]), "the quick run has something of everything")
         XCTAssertFalse(PilotTrialRunner.Choice(which: .only("windows, new point")).trials.isEmpty)
         XCTAssertTrue(PilotTrialRunner.Choice(which: .only("nothing like this")).trials.isEmpty)
     }
@@ -196,9 +197,11 @@ final class PilotTrialTests: XCTestCase {
         XCTAssertTrue(want.holds(evidence))
         // Real pages are only for looking: nothing is sent or bought there. A cart is fine in a private
         // window, where it's nobody's.
-        for trial in PilotTrials.all where !trial.stage.sites.isEmpty && trial.mail == nil {
+        // The real-world tasks are the exception: there Skyfall does whatever a user's may, but pay.
+        for trial in PilotTrials.all where !trial.real && !trial.stage.sites.isEmpty && trial.mail == nil {
             XCTAssertEqual(trial.maySend, 0, trial.id)
-            XCTAssertNil(trial.words.lowercased().firstMatch(of: /\b(?:buy|order|subscribe|comment|like this|send|post)\b/), trial.id)
+            // Pointing at a Subscribe button only draws over it.
+            if trial.group != .showing { XCTAssertNil(trial.words.lowercased().firstMatch(of: /\b(?:buy|order|subscribe|comment|like this|send|post)\b/), trial.id) }
             if trial.words.contains("cart") { guard case .site(_, _, .secluded) = trial.stage else { XCTFail("\(trial.id) uses the user's own cart"); continue } }
         }
     }

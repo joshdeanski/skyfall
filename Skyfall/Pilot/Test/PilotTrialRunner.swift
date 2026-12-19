@@ -525,7 +525,7 @@ final class PilotTrialRunner {
         let setUp = stageNotes
         // With the mouse on it, a player shows its controls.
         if trial.stage.isPlayer { await pilot.revealForTrial() }
-        let pictureBefore = trial.wants.contains(where: \.isSeen) ? pilot.windowPicture() : nil
+        let pictureBefore = trial.wants.contains(where: \.isSeen) ? (trial.real ? pilot.screenPicture() : pilot.windowPicture()) : nil
         events = []
         keysInto = []
         linesSaid = 0
@@ -624,7 +624,7 @@ final class PilotTrialRunner {
         if Task.isCancelled { return result }
         if !toSee.isEmpty {
             if trial.stage.isPlayer { await pilot.revealForTrial() }
-            if let after = pilot.windowPicture(), let verdicts = await pilot.judge(toSee.map { Self.filled($0, replies) }, before: pictureBefore, after: after) {
+            if let after = trial.real ? pilot.screenPicture() : pilot.windowPicture(), let verdicts = await pilot.judge(toSee.map { Self.filled($0, replies) }, before: pictureBefore, after: after) {
                 for (statement, verdict) in zip(toSee, verdicts) {
                     evidence.seen[statement] = verdict.isTrue
                     if !verdict.isTrue { result.problems.append("the judge: \(verdict.why)") }

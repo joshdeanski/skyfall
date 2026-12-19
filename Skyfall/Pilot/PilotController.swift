@@ -277,6 +277,14 @@ final class PilotController {
     /// The window in front, as Claude would get it.
     func windowPicture() -> Data? { frameForTrial().flatMap(Self.picture) }
 
+    /// Every window that's out, not only the one in front: for tasks that span the screen.
+    func screenPicture() -> Data? {
+        guard let frame = capture.latestFrame() else { return nil }
+        let open = PilotWindows.list().filter { !$0.putAside }.map(\.bounds)
+        guard let front = PilotWindows.frontArea() else { return Self.picture(of: frame) }
+        return Self.picture(of: frame.cropped(to: open.reduce(front) { $0.union($1) }.intersection(frame.displayBounds)))
+    }
+
     /// Whether each statement seems to be true of the window right now. Only to time things with.
     func glance(at statements: [String], named names: [String]) async -> [String: Bool] {
         guard let picture = windowPicture() else { return [:] }

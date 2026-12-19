@@ -29,7 +29,14 @@ enum PilotRealTrials {
     }
 
     /// What the Mac looked like when the run began, so what's switched can be switched back.
-    private static let wasDark = UserDefaults.standard.string(forKey: "AppleInterfaceStyle") == "Dark"
+    private static let wasLook = look()
+
+    /// Dark, Light or Auto, read fresh: a value read through UserDefaults can be one the app saw earlier.
+    private static func look() -> String {
+        CFPreferencesAppSynchronize(kCFPreferencesAnyApplication)
+        if (CFPreferencesCopyAppValue("AppleInterfaceStyleSwitchesAutomatically" as CFString, kCFPreferencesAnyApplication) as? Bool) == true { return "auto" }
+        return (CFPreferencesCopyAppValue("AppleInterfaceStyle" as CFString, kCFPreferencesAnyApplication) as? String) == "Dark" ? "dark" : "light"
+    }
 
     static var all: [PilotTrial] { mail + calendar + web + apps + files + showing + windows + jobs + talk + tidy }
 
@@ -117,7 +124,7 @@ enum PilotRealTrials {
         real("textedit: a poem saved", [.say("Write a short poem about the ocean in a new TextEdit document, and save it on my Desktop as Skyfall test poem.")],
              [.seen("TextEdit shows a saved document named “Skyfall test poem” with a short poem about the ocean")], limit: 150),
         real("settings: dark mode and back", [.say("Switch my Mac to dark mode."), .say("Actually, put it back the way it was.", .ready(3))],
-             [Want("the look is as it was") { _ in (UserDefaults.standard.string(forKey: "AppleInterfaceStyle") == "Dark") == wasDark }])
+             [Want("the look is as it was") { _ in look() == wasLook }])
     ]
 
     // MARK: Files

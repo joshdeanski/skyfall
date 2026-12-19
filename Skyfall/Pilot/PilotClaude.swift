@@ -21,6 +21,9 @@ final class PilotJobMemory {
     fileprivate var doneDoubted = false
     /// Something was drawn in this job, which Jev's pictures of the screen don't show.
     fileprivate var drew = false
+    /// Something was done on the Mac in this job. Nothing done and nothing said is how Claude leaves
+    /// talk that wasn't for it alone, and that mustn't be turned down.
+    fileprivate var acted = false
 
     /// After this long, the screen has moved on.
     static let lifetime: TimeInterval = 1800
@@ -166,6 +169,13 @@ final class PilotClaudeBrain: PilotBrain {
     app's own tools properly, look at it, and improve it until it's good. Never stop at a mistake you can see: put it right. When the job \
     goes on until something ends, keep at it until then, and never finish \
     by offering to carry on.
+
+    Find answers on the Mac or the web rather than from memory: anything that changes, such as \
+    times, prices, weather, news or travel, and anything about the user's own things. Go to the app \
+    that holds what they name, such as a reminder in Reminders or an event in their calendar, \
+    whatever is in front. When they ask where something is, how to do something on the Mac, or \
+    what the things on screen are or do, show them on screen: open it and use `draw` to point it \
+    out or label it, then say briefly what to do.
 
     The user is talking out loud. Words can be misheard, so go with what makes sense among the \
     apps and things you can see. They may add to a request or change it while you work: the newest \
@@ -402,6 +412,7 @@ final class PilotClaudeBrain: PilotBrain {
             memory.asked = [task]
             memory.doneDoubted = false
             memory.drew = false
+            memory.acted = false
         }
         if let dictating = desk.dictating { parts.append(dictating) }
         // This request's own entry is added when it ends, and Claude will know about that too.
@@ -672,7 +683,7 @@ final class PilotClaudeBrain: PilotBrain {
                         }
                     }
                     // What it said on the way counts too: "I'll wait for the reply" with an empty `done`.
-                    if dictation == nil, let why = try await stillToGo(message.isEmpty ? said : message, unseen: message.isEmpty || ran > 0) { return callOff(why) }
+                    if dictation == nil, let why = try await stillToGo(message.isEmpty ? said : message, unseen: (message.isEmpty || ran > 0) && !asExpected && !confirmedByLooking) { return callOff(why) }
                     // Drawings are aimed while the reply goes on: those that couldn't be are told before it ends.
                     let missed = await desk.drawingsSettled()
                     if !missed.isEmpty, !doubted {
@@ -682,6 +693,7 @@ final class PilotClaudeBrain: PilotBrain {
                     finished = (message, dictation)
                     add(call, dictation == nil ? "OK" : "OK, writing down what they say from here on.")
                 case .success(.run(let wanted, let modifiers)):
+                    memory.acted = true
                     if case .mark = wanted { memory.drew = true }
                     if firstActionMs == nil { firstActionMs = (clock.now - modelStart).milliseconds + lookMs }
                     let command = memory.pace.replacing(wanted)
@@ -992,7 +1004,7 @@ final class PilotClaudeBrain: PilotBrain {
     /// miss of a night on Haiku (19 December 2026). Not for a question back to them, nor after drawing,
     /// which Jev's pictures don't show.
     private func notAllDone(_ message: String) async throws -> String? {
-        guard let jev, !memory.doneDoubted, !memory.drew, !message.hasSuffix("?"), !desk.hasNewWords else { return nil }
+        guard let jev, memory.acted, !memory.doneDoubted, !memory.drew, !message.hasSuffix("?"), !desk.hasNewWords else { return nil }
         let request = memory.asked.joined(separator: " / ")
         let yes: Double
         do { yes = try await jev.allDone(request, reply: message) } catch where !Task.isCancelled {

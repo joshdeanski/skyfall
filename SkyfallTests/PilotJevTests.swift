@@ -305,7 +305,8 @@ final class PilotJevTests: XCTestCase {
         StubJev.answers = [StubJev.answer(seen: 0.02), StubJev.answer(seen: 0.1), StubJev.answer(seen: 0.98)]
         let desk = FakeDesk()
         _ = try await run(on: desk, jevGoesFirst: false)
-        XCTAssertEqual(StubJev.bodies.count, 3, "it keeps looking until the thing is there")
+        // Three looks for the button, then one at the end: `done` came straight after acting, unseen.
+        XCTAssertEqual(StubJev.bodies.count, 4, "it keeps looking until the thing is there")
         XCTAssertEqual(desk.did, [.open("Paper"), .click(.point(CGPoint(x: 960, y: 360)), button: .left, count: 1)])
         XCTAssertEqual(StubClaude.bodies.count, 1, "one round trip")
         let tools = try XCTUnwrap(StubClaude.bodies[0]["tools"] as? [[String: Any]])
