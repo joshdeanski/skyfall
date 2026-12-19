@@ -6,7 +6,8 @@ import SwiftUI
 /// Skyfall's Settings window: a sidebar of sections on the left, and a grouped form for the one
 /// chosen on the right, the way System Settings is laid out.
 struct SkyfallSettingsView: View {
-    static let sidebarWidth: CGFloat = 190
+    /// Wide enough for "Listening & Behaviour" in full.
+    static let sidebarWidth: CGFloat = 232
     @Bindable var model: SettingsModel
 
     var body: some View {
@@ -51,7 +52,8 @@ private struct SettingsSidebar: View {
                     ForEach(SettingsSection.allCases) { row($0) }
                 }
                 .padding(.horizontal, 12)
-                .padding(.top, 24)
+                // Clear of the window's close, minimise and zoom buttons, which sit in the sidebar.
+                .padding(.top, 52)
                 .padding(.bottom, 16)
                 .frame(maxWidth: .infinity, alignment: .leading)
             }

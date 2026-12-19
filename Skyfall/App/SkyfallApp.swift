@@ -48,7 +48,7 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
     private var window: NSWindow?
     private let model = SettingsModel()
     static let minimumSize = NSSize(width: 780, height: 600)
-    static let defaultSize = NSSize(width: 820, height: 660)
+    static let defaultSize = NSSize(width: 860, height: 660)
 
     func show(_ section: SettingsSection?) {
         if let section { model.section = section }
