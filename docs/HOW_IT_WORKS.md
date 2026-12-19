@@ -49,16 +49,26 @@ Smaller models don't always keep to their instructions, so what matters is enfor
   to skip nothing. A finish is turned down while Jev sees a way on, something still playing, or the message
   offering to carry on (`PilotPace`, `PilotAhead`).
 - **Until-stop jobs** ("every 15 seconds until I say stop") can't be finished by the model at all.
+- **A finish has to cover the whole request.** When the model says what the screen will show once it's done
+  (`finished_if`, or `shows` on `done`), Jev first asks whether that is the end of everything asked or only a
+  point on the way (`coversAll`): "a compose window, filled in" doesn't finish "send me an email". Once per
+  job, a `done` with nothing to tell the user, or straight after acting, is checked against every window on
+  screen before it's taken (`allDone`, `notAllDone`). Not after drawing, which the pictures don't show, and
+  not when nothing was done.
+- **"Put it back the way it was" goes to Claude**, never to Jev's quick click: only Claude knows how it was.
 - **Waits the model picks a length for**, when the user gave no time, become a reading wait or a plain wait.
 - **What's said to Skyfall is never typed.** In a text field, speech is typed unless it's a command about the
-  text, a request, or said to Skyfall itself: by name, or plainly (Jev's `to_me`). While dictating, everything
+  text, a request, or said to Skyfall itself: by name at the start or the end ("Skyfall, …", "…, Skyfall?"),
+  or plainly (Jev's `to_me`). "Today I tested Skyfall" is about it, so it's typed. While dictating, everything
   is typed except Skyfall's name, a short "send it", or something plainly for Skyfall (`whileDictating`).
 - **Text the user dictated isn't replaced** by ⌘A and typing or pasting over it, unless that's tried again
   after being told (`replacesUserWords`).
 - **A click counts as missed only when Jev is sure nothing happened.** Unsure answers came on clicks that had
   worked. A second click on the same spot (a tool picked again) needs no visible change.
 - **A spinner doesn't end a wait:** after a small change, a bigger one gets a moment to come (a Save dialog).
-- **Its own message, read out in the room, isn't taken as the user's answer** (`readsOut`).
+- **Its own message, read out in the room, isn't taken as the user's answer** (`readsOut`): at least 8 words,
+  three quarters of them in the message's own order. A short request that shares words with the last message
+  ("delete the dentist appointment") is still a request.
 - **Nothing sent to a model may name an app, a site or a kind of task.** It has to work on anyone's Mac.
   Claude's instructions stay under 2,600 characters. Tests check both.
 
@@ -122,6 +132,19 @@ and every simple thing done within 2 s of the last word.
 | `Scripts/test-skyfall.sh rehearsal` | Puts every stage on screen without a model, to check the test itself |
 | `Scripts/test-skyfall.sh "rehearsal sending"` | Tries the known ways of sending by accident on a practice page. Run it on every build first |
 | `--wait 10` | Waits for ten minutes without input, for leaving it to run |
+
+### The real world
+
+`Scripts/test-skyfall.sh real` runs 48 tasks on the tester's own Mac, accounts and files, with nothing fenced
+off but paying: mail, calendar, reminders, notes, Finder, Drive and Docs, real websites, showing things,
+windows, games, timed jobs, walk-throughs, conversation, and tidying up after itself. Anything it makes is
+named "Skyfall test …", and the last tasks ask Skyfall to remove it all. Email goes only to addresses given in
+`SKYFALL_OWN_EMAILS`; without them nothing is sent. Set `SKYFALL_MODEL` to test a smaller model, such as
+`claude-haiku-5-5`. It is never part of the quick or full runs. Tasks that build on an earlier one make what
+they need first (`needsFolders`), and every window on screen is judged, not only the front one.
+
+Real use can touch real files: commit and push your work before a real run, and don't keep it on the
+Desktop the tasks work in if you can help it.
 
 When something goes wrong in real use, add a task for it first, then fix it.
 

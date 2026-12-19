@@ -78,6 +78,10 @@ again after each rebuild. To keep them, sign with your own certificate: copy
   itself or by Claude Opus looking at pictures from before and after. It takes over the Mac, waits until
   nobody has touched it for two minutes, and stops when the mouse moves. `quick` runs 47 tasks in about 12
   minutes; `full` runs all of them. Reports go to `~/Library/Logs/Skyfall/Tests`.
+- **The real-world test** (`Scripts/test-skyfall.sh real`): 48 tasks with your own apps, accounts, files and
+  real websites, and nothing fenced off but paying. It reads, writes and deletes real things (all named
+  "Skyfall test …") and tidies up after itself. Email is sent only to addresses you give in
+  `SKYFALL_OWN_EMAILS`. Push your work first.
 
 ## How it works
 
