@@ -302,14 +302,19 @@ final class PilotVoice {
         return plain(live).isEmpty || plain(live) == plain(exact) ? nil : live
     }
 
-    /// Whether words are only what the Mac itself is playing.
-    func isEcho(_ words: String) -> Bool {
-        PilotEchoFilter.isEcho(words, recentSystemSpeech: systemAudio.recentWords(within: 15))
+    /// The words Skyfall itself was saying out loud at a moment or since (a reply read out). Its own
+    /// sound is left out of what the Mac is heard playing, so it's told here instead.
+    var ownSpeech: ((Date) -> [String])?
+
+    /// Whether words are only what the Mac itself is playing, or Skyfall saying a reply, for words
+    /// that began to be heard at `began`.
+    func isEcho(_ words: String, began: Date = Date()) -> Bool {
+        PilotEchoFilter.isEcho(words, recentSystemSpeech: systemAudio.recentWords(within: 15) + (ownSpeech?(began) ?? []))
     }
 
     private func deliver(_ words: String, or other: String?, _ timing: PilotSpeechTiming) {
         onHeard?(words, timing)
-        if isEcho(words) {
+        if isEcho(words, began: Date().addingTimeInterval(-(timing.delay + timing.spoke))) {
             onDiscarded?(words)
         } else {
             onUtterance?(words, other)

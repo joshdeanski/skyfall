@@ -29,6 +29,7 @@ struct SkyfallSettingsView: View {
         switch model.section {
         case .general: GeneralSettings()
         case .pilot: BehaviourSettings()
+        case .voice: VoiceSettingsView()
         case .look: LookSettings()
         }
     }
@@ -363,11 +364,10 @@ private struct BehaviourSettings: View {
                     }
                 }
                 Toggle("Use Skyfall's own cursor and hide mine while it works", isOn: binding(\.ownCursor))
-                Toggle("Speak replies out loud", isOn: binding(\.speakReplies))
             } header: {
                 Text("Behaviour")
             } footer: {
-                Text("Skyfall ignores speech that matches what your Mac is playing, so videos don't count as instructions. With its own cursor, your mouse is hidden while Skyfall works and comes back the moment you move it, which also stops Skyfall. Replies are spoken in your Mac's own voice. Skyfall never types passwords and hands CAPTCHAs back to you.")
+                Text("Skyfall ignores speech that matches what your Mac is playing, so videos don't count as instructions. With its own cursor, your mouse is hidden while Skyfall works and comes back the moment you move it, which also stops Skyfall. Whether replies are read out, and in which voice, is under Voice. Skyfall never types passwords and hands CAPTCHAs back to you.")
             }
         }
         .formStyle(.grouped)

@@ -72,6 +72,8 @@ struct PilotSettings: Codable, Equatable, Sendable {
     /// The pill and its reply card stay on screen but are left out of screenshots and screen
     /// recordings, by apps that respect a window asking not to be captured (`sharingType`).
     var hideFromCaptures = false
+    /// The voice replies are read out in, when `speakReplies` is on.
+    var speech = SpeechSettings()
 
     static let defaultsKey = "pilotSettings"
 
@@ -108,5 +110,6 @@ struct PilotSettings: Codable, Equatable, Sendable {
         cursorEffects = (try? c.decode(Bool.self, forKey: .cursorEffects)) ?? defaults.cursorEffects
         edgeGlow = (try? c.decode(Bool.self, forKey: .edgeGlow)) ?? defaults.edgeGlow
         hideFromCaptures = (try? c.decode(Bool.self, forKey: .hideFromCaptures)) ?? defaults.hideFromCaptures
+        speech = (try? c.decode(SpeechSettings.self, forKey: .speech)) ?? defaults.speech
     }
 }

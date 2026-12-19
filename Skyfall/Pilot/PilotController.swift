@@ -93,7 +93,8 @@ final class PilotController {
     @ObservationIgnored private(set) var alsoHeard: String?
     /// Only set by tests, so that nothing they say can ever start a real run.
     @ObservationIgnored private var startInstead: ((String) -> Void)?
-    @ObservationIgnored private let speaker = AVSpeechSynthesizer()
+    /// Reads replies out loud in the voice chosen in Settings → Voice.
+    @ObservationIgnored let speaker = SpeechSpeaker()
     @ObservationIgnored private var levelTask: Task<Void, Never>?
     @ObservationIgnored private var previousApp: NSRunningApplication?
     @ObservationIgnored private var logFile: URL?
@@ -641,7 +642,7 @@ final class PilotController {
         endingRun = runTask ?? endingRun
         runTask = nil
         stopListening()
-        speaker.stopSpeaking(at: .immediate)
+        speaker.stop()
         input.releaseAll()
         returnPointerNow()
         resolveCountdown(false)
@@ -1322,6 +1323,7 @@ final class PilotController {
         noteStopped("the user stopped it")
         steering.reset()
         stoppedAt = Date()
+        speaker.stop()
         runTask?.cancel()
         endingRun = runTask
         runTask = nil
@@ -1454,6 +1456,8 @@ final class PilotController {
                 String(format: " (spoke for %.1f s, passed on %.1f s after the last word)", $0.spoke, $0.delay)
             } ?? ""))
         }
+        // A reply being read out comes back in through the microphone: it's an echo, not the user.
+        voice.ownSpeech = { [weak self] since in self?.speaker.words(heardSince: since) ?? [] }
         voice.onDiscarded = { [weak self] text in
             self?.sessionLog?.write("Ignored speech (the Mac was playing the same words): \(text)")
         }
@@ -1782,11 +1786,21 @@ final class PilotController {
         }
     }
 
-    /// Replies read out in the Mac's own voice, when that's switched on.
+    /// Replies read out, when that's switched on, in the voice chosen in Settings → Voice.
     private func speakIfWanted(_ text: String) {
         guard settings.speakReplies else { return }
-        speaker.stopSpeaking(at: .immediate)
-        speaker.speak(AVSpeechUtterance(string: text))
+        say(text)
+    }
+
+    /// Says `text` in the chosen voice, cutting off whatever was still being said. When that
+    /// provider can't (no key, no network, out of quota), the Mac's own voice says it, and the
+    /// session log says why. Fetching and playing happen off the main thread.
+    func say(_ text: String, onFallback: @escaping @MainActor (String) -> Void = { _ in }, onFinish: @escaping @MainActor (String?) -> Void = { _ in }) {
+        let speech = settings.speech
+        speaker.speak(text, settings: speech, keys: SkyfallStore.shared.speechKeys, onFallback: { [weak self] why in
+            self?.sessionLog?.write("Voice: \(speech.provider.name) couldn't read the reply out (\(why)), so the Mac's own voice did.")
+            onFallback(why)
+        }, onFinish: onFinish)
     }
 
     // MARK: Bubbles
