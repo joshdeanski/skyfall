@@ -72,6 +72,48 @@ final class PilotJobTests: XCTestCase {
         XCTAssertEqual(memory.asked, ["check my mail"])
     }
 
+    /// Seen on 19 December 2026: a page of instructions left the screen for good, its screenshot was
+    /// dropped a few steps later, and "start again" began a new job without them.
+    func testWhatItRemembersOutlivesTheScreenAndARestartInTheSameApp() async throws {
+        let note = "The task: eat 3 apples with the worm within 2 minutes."
+        StubClaude.replies = [.calls([Call(name: "remember", input: #"{"text": "\#(note)"}"#, own: true), Self.done]), .calls([Self.done]), .calls([Self.done])]
+        StubJev.answers = [StubJev.answer("more")]
+        let desk = FakeDesk()
+        desk.appName = "Browser"
+        try await run("read the instructions and start", on: desk, reflex: true)
+        XCTAssertEqual(memory.notes, [note])
+
+        desk.goesOnWithJob = false
+        try await run("start again", on: desk, history: ["User: read the instructions and start"], reflex: true)
+        XCTAssertTrue(sentText.contains("What you kept with `remember` in your last job in this app"))
+        XCTAssertTrue(sentText.contains(note))
+        XCTAssertEqual(memory.notes, [note])
+
+        desk.appName = "Mail"
+        try await run("check my mail", on: desk, history: ["User: start again"], reflex: true)
+        XCTAssertFalse(sentText.contains(note), "another app's notes aren't about this")
+        XCTAssertEqual(memory.notes, [])
+    }
+
+    func testShorteningKeepsWhatItRemembered() {
+        var messages = [APIMessage(role: .user, text: "The user says: do the task on screen")]
+        for step in 0..<400 {
+            messages.append(APIMessage(role: .assistant, text: "", toolCalls: [APIToolCall(id: "\(step)", name: "key", arguments: String(repeating: "x", count: 200))]))
+            messages.append(APIMessage(role: .tool, text: "OK", toolCallID: "\(step)"))
+        }
+        PilotClaudeBrain.shorten(&messages, notes: ["Save at least 30 of 50 before 1:40."])
+        XCTAssertTrue(messages[0].text.contains("Save at least 30 of 50 before 1:40."))
+    }
+
+    func testRememberIsReadAndOffered() {
+        let call = APIToolCall(id: "1", name: "remember", arguments: #"{"text": "Rows must be cleared within 2 minutes."}"#)
+        XCTAssertEqual(try? PilotClaudeAction.read(call).get(), .remember("Rows must be cleared within 2 minutes."))
+        if case .success = PilotClaudeAction.read(APIToolCall(id: "2", name: "remember", arguments: "{}")) { XCTFail("nothing to keep") }
+        XCTAssertTrue(PilotClaudeBrain.tools(pauses: true).contains { $0.name == "remember" })
+        XCTAssertTrue(PilotClaudeBrain.system.contains("`remember`"))
+        XCTAssertTrue(PilotClaudeBrain.system.contains("unless the user asks you to follow it"))
+    }
+
     func testWhatHappenedWithoutClaudeIsToldWhenTheJobGoesOn() async throws {
         StubClaude.replies = [.calls([Self.done]), .calls([Self.done])]
         StubJev.answers = [StubJev.answer("more")]

@@ -40,6 +40,14 @@ against unit tests passing.
 The whole conversation of a job is kept (`PilotJobMemory`), so "a bit higher" or "keep going" builds on
 everything that was tried, up to the last six screenshots and about 50,000 characters. A new job starts fresh.
 
+Because old screenshots go, what Claude reads and will need later (a task's instructions, rules, codes) it
+keeps with `remember`. Notes stay for the whole job, survive shortening, and go to the next job in the same
+app for half an hour, so "start again" still has them. Before a step it can't come back from, such as leaving
+a page of instructions, it's told to read all of it and keep what it asks. Without this it pressed Next on a
+one-way instruction page, lost the instructions a few steps later, and clicked about with no idea of the
+goal. On a page like that, the old rules pressed Next straight away 4 times out of 4; now it keeps the
+instructions first 4 times out of 4 (`-pilotReplay`), at about 0.4 s more for that first reply.
+
 ## Rules kept in code, not only in the prompt
 
 Smaller models don't always keep to their instructions, so what matters is enforced:

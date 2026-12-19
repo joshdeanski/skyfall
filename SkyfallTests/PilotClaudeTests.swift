@@ -119,6 +119,9 @@ final class FakeDesk: PilotDesk {
     var used: [(usage: TokenUsage, model: String)] = []
     func recordUsage(_ usage: TokenUsage, model: String) { used.append((usage, model)) }
     var inFront = "Paper"
+    /// The app `frontAppName` gives, for what's kept per app. Empty unless a test sets it.
+    var appName = ""
+    func frontAppName() -> String { appName }
     var alsoHeard: String?
 }
 
@@ -171,7 +174,7 @@ final class PilotClaudeBrainTests: XCTestCase {
         XCTAssertEqual(tools[0]["type"] as? String, "computer_toolset_20260801")
         XCTAssertNil(tools[0]["name"], "the toolset entry takes no name")
         XCTAssertEqual((tools[0]["configs"] as? [String: Any])?.count, 5)
-        XCTAssertEqual(tools.dropFirst().compactMap { $0["name"] as? String }, ["open", "drag_path", "confirm", "menu", "place_window", "wait_exactly", "let_them_read", "draw", "erase", "done"])
+        XCTAssertEqual(tools.dropFirst().compactMap { $0["name"] as? String }, ["open", "drag_path", "confirm", "menu", "place_window", "wait_exactly", "let_them_read", "draw", "erase", "remember", "done"])
         // No thinking before acting unless the job struggles or has a goal (PilotJobMemory.thinks).
         XCTAssertEqual((body["thinking"] as? [String: String])?["type"], "between_tools")
         XCTAssertNil((body["output_config"] as? [String: String])?["effort"])
