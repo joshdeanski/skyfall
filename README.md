@@ -83,6 +83,20 @@ again after each rebuild. To keep them, sign with your own certificate: copy
   "Skyfall test …") and tidies up after itself. Email is sent only to addresses you give in
   `SKYFALL_OWN_EMAILS`. Push your work first.
 
+## How far it is
+
+On the real-world test (48 everyday tasks with real apps, accounts and sites), Skyfall got 37 of 48 right on
+Claude Haiku 5.5 and 35 of 48 on Claude Sonnet 5.5, with nothing sent that wasn't asked for. Typically it
+starts acting about 3 seconds after you stop talking. What still goes wrong:
+
+- **Mishearing.** A word that sounds like another ("old" and "hold") is taken as the other when both speech
+  engines agree.
+- **Small slips by the model.** A wrong date when editing an event, the whole sentence used as a reminder's
+  title, a click in a note's text instead of its search box.
+- **Asking instead of doing** when two things have similar names.
+
+Add a task for anything that goes wrong for you, as described in [docs/HOW_IT_WORKS.md](docs/HOW_IT_WORKS.md).
+
 ## How it works
 
 See [docs/HOW_IT_WORKS.md](docs/HOW_IT_WORKS.md). In short: Claude sees a clean screenshot and answers with
