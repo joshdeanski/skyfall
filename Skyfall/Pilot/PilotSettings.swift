@@ -49,6 +49,8 @@ struct PilotSettings: Codable, Equatable, Sendable {
     var confirmationSeconds: Double = 3
     var safetyPauses = true
     var speakReplies = false
+    /// Talking while a reply is read out stops it, so it can be interrupted.
+    var stopsSpeakingWhenITalk = true
     var showTimings = false
     var hotKey: PilotHotKey.Shortcut = .default
     var claudeModel: String = "claude-sonnet-5-5"
@@ -98,6 +100,7 @@ struct PilotSettings: Codable, Equatable, Sendable {
         confirmationSeconds = (try? c.decode(Double.self, forKey: .confirmationSeconds)) ?? defaults.confirmationSeconds
         safetyPauses = (try? c.decode(Bool.self, forKey: .safetyPauses)) ?? defaults.safetyPauses
         speakReplies = (try? c.decode(Bool.self, forKey: .speakReplies)) ?? defaults.speakReplies
+        stopsSpeakingWhenITalk = (try? c.decode(Bool.self, forKey: .stopsSpeakingWhenITalk)) ?? defaults.stopsSpeakingWhenITalk
         showTimings = (try? c.decode(Bool.self, forKey: .showTimings)) ?? defaults.showTimings
         hotKey = (try? c.decode(PilotHotKey.Shortcut.self, forKey: .hotKey)) ?? defaults.hotKey
         claudeModel = (try? c.decode(String.self, forKey: .claudeModel)) ?? defaults.claudeModel

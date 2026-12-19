@@ -30,6 +30,8 @@ struct VoiceSettingsView: View {
         Form {
             Section {
                 Toggle("Speak replies out loud", isOn: Live.binding(controller, \PilotController.settings.speakReplies))
+                Toggle("Stop reading out when I start talking", isOn: Live.binding(controller, \PilotController.settings.stopsSpeakingWhenITalk))
+                    .disabled(!controller.settings.speakReplies)
                 Picker("Voice", selection: providerBinding) {
                     ForEach(SpeechProvider.allCases) { Text($0.title).tag($0) }
                 }

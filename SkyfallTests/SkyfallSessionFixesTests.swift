@@ -99,4 +99,22 @@ final class SkyfallSessionFixesTests: XCTestCase {
         XCTAssertNotNil(PilotJev.questions(apps: [])["greets"])
         XCTAssertNotNil(PilotJev.aboutTheText["to_me"])
     }
+
+    func testRepliesAreKeptShort() {
+        let short = "Tomorrow you have two events: stand-up at 12:15 pm and a review at 5 pm."
+        XCTAssertEqual(PilotReply.brief(short), short)
+        let long = "I've labelled three groups of buttons at the top. The workspace switches on the left of the title bar show or hide panels. The buttons on the right are full screen, settings and audio meters. The second row, just below the title, holds the tools for the media pool, the viewer and the timeline. Want me to label the bottom too?"
+        let brief = PilotReply.brief(long)
+        XCTAssertLessThanOrEqual(brief.split(separator: " ").count, PilotReply.mostWords + 15)
+        XCTAssertTrue(brief.hasPrefix("I've labelled three groups"))
+        XCTAssertTrue(brief.hasSuffix("Want me to label the bottom too?"), "a question at the end is kept")
+    }
+
+    func testOnlyItsOwnWordsInOrderAreAnEcho() {
+        let said = PilotEchoFilter.words("DaVinci Resolve isn't in this Mac's app list, so I couldn't open it. Where is it installed? Tell me and I'll open it from there.")
+        XCTAssertFalse(PilotEchoFilter.repeats("It is there.", of: said))
+        XCTAssertTrue(PilotEchoFilter.repeats("where is it installed", of: said))
+        XCTAssertTrue(PilotEchoFilter.repeats("so I couldn't open it where is it installed tell me", of: said))
+        XCTAssertFalse(PilotEchoFilter.repeats("I've already installed it in the applications folder", of: said))
+    }
 }

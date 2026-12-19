@@ -1264,8 +1264,9 @@ final class PilotController {
             thread.asked(question)
             phase = .awaitingReply
             status = "Waiting for you"
-            showCapsuleBubble(question)
-            speakIfWanted(question)
+            let brief = PilotReply.brief(question)
+            showCapsuleBubble(brief)
+            speakIfWanted(brief)
         case .stepLimit:
             recorder?.end("stopped at the step limit")
             phase = .failed
@@ -1430,6 +1431,14 @@ final class PilotController {
     /// What happens with what's heard, wherever the sound comes from.
     private func hookUpVoice() {
         voice.onPartial = { [weak self] text in
+            // Talking over a reply being read out stops it, when that's switched on.
+            // "Stop" on its own always counts; anything else from two words, if it isn't the reply itself.
+            if let self, self.settings.stopsSpeakingWhenITalk, self.speaker.isSpeaking,
+               PilotUtterance.stopPhrases.contains(PilotEchoFilter.words(text).joined(separator: " "))
+                || PilotEchoFilter.words(text).count >= 2 && !self.voice.isEcho(text) {
+                self.speaker.stop()
+                self.sessionLog?.write("Stopped reading the reply out: you started talking.")
+            }
             if let self, self.isRunning, !self.voice.isEcho(text) { self.steering.hearing(text) }
             // Open the connection while you're still talking.
             if self?.liveTranscript.isEmpty == true, !text.isEmpty { self?.prewarmBrain() }
@@ -1841,7 +1850,9 @@ final class PilotController {
         window.orderFrontRegardless()
         bubbleHideTask?.cancel()
         let id = bubble.id
-        let seconds = min(45, max(12, Double(bubble.text.count) / 7))
+        // Long enough to read at a glance, about three words a second, then out of the way: 4 to 10 s.
+        let words = Double(PilotEchoFilter.words(bubble.text).count)
+        let seconds = min(10, max(4, 1.5 + words / 3))
         bubbleHideTask = Task { @MainActor [weak self] in
             try? await Task.sleep(for: .seconds(seconds))
             // Still being read (pointer on it) or Pilot is waiting on an answer: keep it.
@@ -3049,7 +3060,10 @@ extension PilotController: PilotDesk {
 // MARK: - Presenter
 
 extension PilotController: PilotPresenting {
-    func showBubble(_ text: String, near point: CGPoint?) {
+    func showBubble(_ full: String, near point: CGPoint?) {
+        // Read at a glance: the whole of it is in the session log.
+        let text = PilotReply.brief(full)
+        if text != full { sessionLog?.write("Reply in full: \(full)") }
         if let point {
             recorder?.note("Bubble: \(text)")
             presentBubble(placedBubble(text, near: point))

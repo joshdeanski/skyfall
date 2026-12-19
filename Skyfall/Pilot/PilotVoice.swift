@@ -309,7 +309,9 @@ final class PilotVoice {
     /// Whether words are only what the Mac itself is playing, or Skyfall saying a reply, for words
     /// that began to be heard at `began`.
     func isEcho(_ words: String, began: Date = Date()) -> Bool {
-        PilotEchoFilter.isEcho(words, recentSystemSpeech: systemAudio.recentWords(within: 15) + (ownSpeech?(began) ?? []))
+        if PilotEchoFilter.isEcho(words, recentSystemSpeech: systemAudio.recentWords(within: 15)) { return true }
+        let own = ownSpeech?(began) ?? []
+        return !own.isEmpty && PilotEchoFilter.repeats(words, of: own)
     }
 
     private func deliver(_ words: String, or other: String?, _ timing: PilotSpeechTiming) {
@@ -331,6 +333,28 @@ enum PilotEchoFilter {
         text.lowercased()
             .components(separatedBy: CharacterSet.alphanumerics.inverted)
             .filter { !$0.isEmpty }
+    }
+
+    /// Whether what the mic heard is Skyfall's own reply coming back: its words in the reply's own
+    /// order. Sharing words isn't enough: "It is there", said while a reply about where an app is was
+    /// read out, was thrown away as an echo (19 December 2026). Up to four words have to come in a row
+    /// as they were said; longer, three quarters of them in order.
+    static func repeats(_ utterance: String, of said: [String]) -> Bool {
+        let heard = words(utterance)
+        guard !heard.isEmpty, !said.isEmpty else { return false }
+        if heard.count <= 4 {
+            guard heard.count <= said.count else { return false }
+            return (0...(said.count - heard.count)).contains { Array(said[$0..<$0 + heard.count]) == heard }
+        }
+        var previous = [Int](repeating: 0, count: said.count + 1)
+        for word in heard {
+            var current = [Int](repeating: 0, count: said.count + 1)
+            for (index, theirs) in said.enumerated() {
+                current[index + 1] = theirs == word ? previous[index] + 1 : max(previous[index + 1], current[index])
+            }
+            previous = current
+        }
+        return Double(previous[said.count]) >= 0.75 * Double(heard.count)
     }
 
     /// True when most of what the mic heard was also just played by the Mac.

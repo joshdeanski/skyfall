@@ -384,24 +384,34 @@ enum PilotApps {
         let name = aliases[rawName.lowercased()] ?? rawName
         if name.lowercased() == "finder" { return URL(fileURLWithPath: "/System/Library/CoreServices/Finder.app") }
         let target = name.lowercased()
-        let fm = FileManager.default
         var best: URL?
-        for folder in searchFolders {
-            guard let items = try? fm.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil) else { continue }
-            for item in items where item.pathExtension == "app" {
-                let base = item.deletingPathExtension().lastPathComponent.lowercased()
-                if base == target { return item }
-                if best == nil, base.hasPrefix(target) || base.hasSuffix(" " + target) { best = item }
-            }
+        for item in installed() {
+            let base = item.deletingPathExtension().lastPathComponent.lowercased()
+            if base == target { return item }
+            if best == nil, base.hasPrefix(target) || base.hasSuffix(" " + target) { best = item }
         }
         return best
     }
 
+    /// Every app in the app folders, and in the folders inside them: many apps install into a folder of
+    /// their own, as /Applications/DaVinci Resolve/DaVinci Resolve.app does. That one was "not
+    /// installed", and Skyfall went to download it (19 December 2026).
+    static func installed() -> [URL] {
+        let fm = FileManager.default
+        var apps: [URL] = []
+        for folder in searchFolders {
+            for item in (try? fm.contentsOfDirectory(at: folder, includingPropertiesForKeys: [.isDirectoryKey], options: .skipsHiddenFiles)) ?? [] {
+                if item.pathExtension == "app" { apps.append(item); continue }
+                guard (try? item.resourceValues(forKeys: [.isDirectoryKey]))?.isDirectory == true else { continue }
+                apps += ((try? fm.contentsOfDirectory(at: item, includingPropertiesForKeys: nil, options: .skipsHiddenFiles)) ?? []).filter { $0.pathExtension == "app" }
+            }
+        }
+        return apps
+    }
+
     /// Installed apps whose names are close to a misheard one ("Drawer" → Draw).
     static func suggestions(for name: String) -> [String] {
-        let installed = searchFolders.flatMap { (try? FileManager.default.contentsOfDirectory(at: $0, includingPropertiesForKeys: nil)) ?? [] }
-            .filter { $0.pathExtension == "app" }.map { $0.deletingPathExtension().lastPathComponent }
-        return closest(to: name, among: installed)
+        closest(to: name, among: installed().map { $0.deletingPathExtension().lastPathComponent })
     }
 
     static func closest(to name: String, among installed: [String]) -> [String] {
