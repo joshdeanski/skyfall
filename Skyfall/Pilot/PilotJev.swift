@@ -735,6 +735,12 @@ final class PilotJev {
             "to_me": ask("Is `said` said to the assistant itself, instead of being words for the text?",
                          yes: "It speaks to the assistant: calls it by name, greets it, asks whether it can hear, asks it what something on the screen is, or asks it to explain or do something.",
                          no: "It is a sentence for whoever reads the text, even when it is a question, or talks about an assistant, an app or a computer."),
+            // "Add butter and tick off milk" went to the quick writer, which typed "Butter" onto the end of
+            // "Bread" and ticked nothing (19 December 2026). On jev-1.16.0: 0.99 and up for three with
+            // several changes, 0.09 and under for seven with one, or words to type.
+            "several": ask("Does `said` ask for two or more separate changes to the text?",
+                           yes: "It asks for more than one change, such as adding one thing and also changing, removing or ticking another.",
+                           no: "It asks for one change, or it is words to type."),
             "goes_on": ask("They paused before `said`. Does `said` go on with the sentence at the end of `text_before_cursor`?",
                            yes: "The end of `text_before_cursor` was cut off by the pause, and `said` is the rest of that same sentence.",
                            no: "The sentence before it was whole, and `said` is a new sentence, item or thought of its own.")
@@ -875,6 +881,8 @@ final class PilotJev {
             heard.toMe = yes("to_me")
             heard.named = PilotHeard.names(in: said)
             heard.use = Self.use(order: yes("order"), does: yes("does"), line: yes("line"), corrects: yes("corrects"), aside: yes("aside"), setup: yes("setup"), about: yes("about"), hands: yes("hands"), sends: yes("sends"), toMe: heard.toMe, named: heard.named, words: PilotEchoFilter.words(said).count)
+            // Several changes at once are a job for Claude, which can click, tick and check.
+            if heard.use == .edit, yes("several") >= Self.yes { heard.use = .request }
             // Nothing that's a new thought scored above 0.1, and what was cut in two mostly above 0.7.
             heard.continues = field?.isReadable == true && yes("goes_on") >= 0.4
             // A word or a few that could be about the text, such as "another one", "number two" or "remove", go
@@ -887,7 +895,7 @@ final class PilotJev {
             // In the middle of a job, in a box that can't be read, it's more likely about the job: "the first
             // one", "and write that I'm late". Typed there by mistake, nobody could tell what went wrong.
             if field?.isReadable == false, heard.goesOn == true, heard.use == .words || heard.use == .edit { heard.use = .request }
-            heard.why = ["order", "does", "line", "corrects", "aside", "setup", "about", "hands", "to_me", "goes_on"].map { String(format: "\($0) %.2f", yes($0)) }.joined(separator: ", ") + (moment.window == nil ? "" : String(format: ", box %.2f", yes("box")))
+            heard.why = ["order", "does", "line", "corrects", "aside", "setup", "about", "hands", "to_me", "several", "goes_on"].map { String(format: "\($0) %.2f", yes($0)) }.joined(separator: ", ") + (moment.window == nil ? "" : String(format: ", box %.2f", yes("box")))
         }
         return heard
     }
