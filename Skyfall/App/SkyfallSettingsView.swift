@@ -100,20 +100,14 @@ private struct SettingsSidebar: View {
         .accessibilityAddTraits(selected ? [.isSelected] : [])
     }
 
-    /// General is Skyfall itself, so it shows the app's own icon; the others a symbol.
-    @ViewBuilder
+    /// Every section shows one of Apple's own SF Symbols, the same size and weight.
     private func icon(_ section: SettingsSection, selected: Bool) -> some View {
-        if section == .general {
-            Image(nsImage: NSApp.applicationIconImage)
-                .resizable()
-                .interpolation(.high)
-                .frame(width: 20, height: 20)
-                .accessibilityHidden(true)
-        } else {
-            Image(systemName: section.symbol)
-                .font(.system(size: 12, weight: .medium))
-                .foregroundStyle(Color.primary.opacity(selected ? 0.85 : 0.42))
-        }
+        Image(systemName: section.symbol)
+            .font(.system(size: 13, weight: .medium))
+            .symbolRenderingMode(.hierarchical)
+            .foregroundStyle(Color.primary.opacity(selected ? 0.85 : 0.5))
+            .frame(width: 20, height: 20)
+            .accessibilityHidden(true)
     }
 
     private var appVersion: String {
