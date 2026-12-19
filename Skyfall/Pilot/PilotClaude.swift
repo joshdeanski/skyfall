@@ -29,6 +29,8 @@ final class PilotJobMemory {
     /// Something was done on the Mac in this job. Nothing done and nothing said is how Claude leaves
     /// talk that wasn't for it alone, and that mustn't be turned down.
     fileprivate var acted = false
+    /// They asked for what they say next to be typed: once the job ends, dictation starts.
+    fileprivate var dictatesNext = false
 
     /// After this long, the screen has moved on.
     static let lifetime: TimeInterval = 1800
@@ -73,6 +75,8 @@ protocol PilotDesk: PilotRunContext {
     func news(since known: PilotSituation) async -> (text: String?, situation: PilotSituation)
     /// From now on, write down what the user says.
     func takeDictation(_ setup: PilotScribe.Setup)
+    /// The name of the text box that has the keyboard, if one does.
+    func textBoxWithKeyboard() async -> String?
     /// Set while the user is dictating: what the model has to know about that.
     var dictating: String? { get }
     /// Whether the request goes on with the job before it. nil when it isn't known.
@@ -84,6 +88,10 @@ protocol PilotDesk: PilotRunContext {
     /// What the other speech engine heard, when the two didn't agree on the request.
     var alsoHeard: String? { get }
     var pausesBeforeRisks: Bool { get }
+}
+
+extension PilotDesk {
+    func textBoxWithKeyboard() async -> String? { nil }
 }
 
 /// Pilot's Claude engine. It shows Claude a clean screenshot, Claude answers with several actions
@@ -165,6 +173,11 @@ final class PilotClaudeBrain: PilotBrain {
     message, make sure it's the one they named. If nothing has that name and nothing is plainly \
     the same thing misheard, tell them what's there instead of using something else. When they \
     ask for all of something, do all of it.
+
+    To pick files in an Open window, press cmd+shift+g and type the folder's path. To pick \
+    several, click one and press cmd+a, or drag a box around them, and see what's selected \
+    before opening. If a way doesn't take, use another one instead of repeating it. Where \
+    the text is small, look up close before you act.
 
     Before switching something on or off, look at how it is now, up close if it's small, and say \
     in a few words how it was, so you can put it back if they ask. If it's already the way they \
@@ -420,12 +433,20 @@ final class PilotClaudeBrain: PilotBrain {
                 memory.doneDoubted = false
                 memory.drew = false
                 memory.acted = false
+                memory.dictatesNext = false
             }
+            // What they say now counts over a goal from before: "Let's go to Claude" was turned down
+            // seven times for not finishing a video edit (19 December 2026). Jev sets it again if
+            // these words have a goal of their own.
+            memory.pace.goal = nil
+            checkForDictation(answer ?? task)
         } else {
             parts = (history.isEmpty ? [] : ["Earlier in this session:\n" + history.suffix(8).joined(separator: "\n")])
                 + [desk.surroundings()] + news + ["The user says: " + task + heard]
             memory.asked = [task]
             memory.current = [task]
+            memory.dictatesNext = false
+            checkForDictation(task)
             memory.doneDoubted = false
             memory.drew = false
             memory.acted = false
@@ -785,7 +806,10 @@ final class PilotClaudeBrain: PilotBrain {
                         // Drawings aren't in screenshots, and a window's new place is reported back: neither needs a look.
                         switch command { case .place, .wait, .hold, .watch, .mark, .erase: break; default: onlyPlaced = false }
                         if case .confirm = command { confirmed = true }
-                        add(call, [paced, result.detail ?? "OK"].compactMap { $0 }.joined(separator: " Then: "))
+                        // Keys go wherever the keyboard is: "minus" to zoom out went into a time box (19 December 2026).
+                        var focus: String?
+                        if case .key = command, let box = await desk.textBoxWithKeyboard() { focus = "The keyboard is in the text box “\(box)”, so the keys went into it." }
+                        add(call, [paced, result.detail ?? "OK", focus].compactMap { $0 }.joined(separator: " "))
                     } else {
                         add(call, result.detail ?? "That didn't work.", failed: true)
                         problem = Self.skipped
@@ -898,6 +922,13 @@ final class PilotClaudeBrain: PilotBrain {
             // Words instead of actions are Claude's answer, or its question.
             await desk.wordsSorted()
             try Task.checkCancellation()
+            // "Type this in for me": once the job is over, what they say next is typed, without being asked what.
+            if finished != nil || calls.isEmpty, finished?.dictation == nil, !desk.mustRethink, await dictatesNext() {
+                desk.setThinking(false)
+                desk.note("They asked for what they say next to be typed, so dictation starts.")
+                desk.takeDictation(PilotScribe.Setup())
+                return .done(nil)
+            }
             if let setup = finished?.dictation, !desk.mustRethink {
                 desk.setThinking(false)
                 // What they've said meanwhile is the first of it.
@@ -957,6 +988,8 @@ final class PilotClaudeBrain: PilotBrain {
                 let words = new.joined(separator: " / ")
                 memory.asked.append(words)
                 memory.current.append(words)
+                memory.pace.goal = nil
+                checkForDictation(words)
                 memory.messages.append(APIMessage(role: .user, text: changesThings ? "The user just said: \(words)"
                     : "While you worked, the user added: \(words)\nKeep going with what you're doing, and work this in when it fits."))
             }
@@ -1023,7 +1056,7 @@ final class PilotClaudeBrain: PilotBrain {
     /// After Claude has looked, only its own words are checked: a reply that owns up to part not being
     /// done is turned down once too.
     private func notAllDone(_ message: String, unseen: Bool) async throws -> String? {
-        guard let jev, memory.acted, !memory.doneDoubted, !memory.drew, !message.hasSuffix("?"), !desk.hasNewWords else { return nil }
+        guard let jev, memory.acted, !memory.doneDoubted, !memory.drew, !memory.dictatesNext, !message.hasSuffix("?"), !desk.hasNewWords else { return nil }
         let request = memory.current.joined(separator: " / ")
         do {
             if unseen {
@@ -1045,6 +1078,23 @@ final class PilotClaudeBrain: PilotBrain {
         }
     }
     static let surelyNotDone = 0.2
+
+    /// Asks Jev, alongside the work, whether what they said asks for their next words to be typed.
+    private func checkForDictation(_ words: String) {
+        guard let jev, !words.isEmpty else { return }
+        dictationCheck = Task { [weak self] in
+            let yes = (try? await jev.writesNext(words)) ?? 0
+            guard let self, yes >= 0.5 else { return }
+            self.memory.dictatesNext = true
+            self.desk.note(String(format: "Jev: what they say next is to be typed (%.2f).", yes))
+        }
+    }
+    private var dictationCheck: Task<Void, Never>?
+
+    private func dictatesNext() async -> Bool {
+        await dictationCheck?.value
+        return memory.dictatesNext
+    }
 
     // MARK: Did it register?
 

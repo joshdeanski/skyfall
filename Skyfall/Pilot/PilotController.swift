@@ -1699,6 +1699,12 @@ final class PilotController {
     // MARK: Writing
 
     /// From here on, what the user says is typed in the way `setup` says, where the cursor is.
+    func textBoxWithKeyboard() async -> String? {
+        guard PilotAccessibility.focusIsText() == true else { return nil }
+        let label = PilotAccessibility.focusedLabel() ?? ""
+        return label.isEmpty ? "with no name" : label
+    }
+
     func takeDictation(_ setup: PilotScribe.Setup) {
         let app = PilotWindows.frontApp
         dictation = (setup, app?.processIdentifier, "")

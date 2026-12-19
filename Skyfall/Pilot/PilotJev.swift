@@ -282,6 +282,21 @@ final class PilotJev {
         try await client.ask(["request": request, "reply": reply], pictures: [:], ["undone": Self.leftUndone])["undone"]?.yes ?? 0
     }
 
+    /// "Type this in for me" was asked about ("What text should I type?") and what came next was taken as
+    /// answers, not typed (19 December 2026). On jev-1.16.0, six such requests were 0.84 and up, and
+    /// requests that hold their own words or ask for something else 0.01 and under.
+    static let writesNext: [String: Any] = [
+        "type": "noul",
+        "instructions": "Does `user_said` ask the assistant to type what they are about to say next, without the words to type being in it yet?",
+        "criteria": ["true": "They ask for something to be typed or written down, and the words themselves are still to come: “this” or “what I say” with nothing after it.",
+                     "false": "It already holds the words to type, or it asks for something else."]
+    ]
+
+    /// How sure it is that the user's next words are to be typed. Words only: quick.
+    func writesNext(_ said: String) async throws -> Double {
+        try await client.ask(["user_said": said], pictures: [:], ["writes_next": Self.writesNext])["writes_next"]?.yes ?? 0
+    }
+
     /// Whether what Claude said to look for is the end of the whole request, not a step on the way.
     func coversAll(_ expected: String, of request: String) async throws -> Double {
         let answers = try await client.ask(["request": request, "expected": expected], pictures: [:], ["all_of_it": Self.allOfIt])

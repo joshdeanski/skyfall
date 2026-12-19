@@ -440,14 +440,24 @@ enum PilotUtterance {
         return text.firstMatch(of: /\b(?:don'?t|do not|never(?! ?mind)|not|without)\s+(?:\w+\s+)?(?:stop|stopping|pause|pausing|wait|waiting|cancel|quit)\b/) != nil
     }
 
+    /// Words that can come before a stop without changing it: "Just stop for a second" went on as a
+    /// request while the job carried on (19 December 2026).
+    static let leadIns: Set<String> = ["just", "ok", "okay", "hey", "skyfall", "please", "um", "uh", "so", "oh", "alright", "right", "actually", "sorry", "yeah"]
+
     static func classify(_ raw: String) -> Kind {
-        let text = raw.trimmingCharacters(in: .whitespacesAndNewlines.union(.punctuationCharacters))
+        var text = raw.trimmingCharacters(in: .whitespacesAndNewlines.union(.punctuationCharacters))
+        if saysNotToStop(text.lowercased()) { return .instruction(text) }
+        // Words before a stop phrase that say nothing of their own.
+        var stripped = text
+        while let first = stripped.split(whereSeparator: { $0 == " " || $0 == "," }).first, leadIns.contains(first.lowercased().trimmingCharacters(in: .punctuationCharacters)) {
+            stripped = String(stripped.dropFirst(first.count)).trimmingCharacters(in: .whitespacesAndNewlines.union(.punctuationCharacters))
+        }
+        if stopPhrases.contains(where: { stripped.lowercased() == $0 || stripped.lowercased().hasPrefix($0 + " ") || stripped.lowercased().hasPrefix($0 + ",") }) { text = stripped }
         let lower = text.lowercased()
-        if saysNotToStop(lower) { return .instruction(text) }
         for phrase in stopPhrases {
             if lower == phrase || lower.hasPrefix(phrase + " ") || lower.hasPrefix(phrase + ",") {
                 var rest = String(text.dropFirst(phrase.count)).trimmingCharacters(in: .whitespacesAndNewlines.union(.punctuationCharacters))
-                for lead in ["stop", "wait", "please", "that", "just"] where rest.lowercased().hasPrefix(lead + " ") || rest.lowercased() == lead {
+                for lead in ["stop", "wait", "please", "that", "just", "for a second", "for a sec", "for a moment", "for a minute", "a second", "a sec"] where rest.lowercased().hasPrefix(lead + " ") || rest.lowercased() == lead || rest.lowercased().hasPrefix(lead + ".") || rest.lowercased().hasPrefix(lead + ",") {
                     rest = String(rest.dropFirst(lead.count)).trimmingCharacters(in: .whitespacesAndNewlines.union(.punctuationCharacters))
                 }
                 // "Stop playing this" is just a stop; "wait, go back to the start" also gives a new instruction.

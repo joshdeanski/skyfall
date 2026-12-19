@@ -14,6 +14,8 @@ final class StubJev: URLProtocol, @unchecked Sendable {
     nonisolated(unsafe) static var shown: [Double] = [0.95]
     nonisolated(unsafe) static var expected: [String] = []
     nonisolated(unsafe) static var status = 200
+    /// What Jev says to "are their next words to be typed?".
+    nonisolated(unsafe) static var writesNext = 0.0
     nonisolated(unsafe) static var bodies: [[String: Any]] = []
     nonisolated(unsafe) static var headers: [String: String] = [:]
 
@@ -37,6 +39,14 @@ final class StubJev: URLProtocol, @unchecked Sendable {
         } else if questions["shown"] != nil {
             Self.expected.append(((sent["state"] as? [String: Any])?["expected"] as? String) ?? "")
             answer = ["shown": ["type": "noul", "noul": Self.shown.count > 1 ? Self.shown.removeFirst() : Self.shown[0]]]
+        } else if questions["writes_next"] != nil {
+            // Whether their next words are to be typed: asked alongside every job, so it's kept out of
+            // what the other tests count.
+            let body = try! JSONSerialization.data(withJSONObject: ["model": "jev", "answers": ["writes_next": ["type": "noul", "noul": Self.writesNext]]])
+            client?.urlProtocol(self, didReceive: HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!, cacheStoragePolicy: .notAllowed)
+            client?.urlProtocol(self, didLoad: body)
+            client?.urlProtocolDidFinishLoading(self)
+            return
         } else if questions["landed"] != nil {
             Self.checks.append(sent)
             let landed = Self.landed.count > 1 ? Self.landed.removeFirst() : Self.landed[0]
@@ -75,6 +85,7 @@ final class PilotJevTests: XCTestCase {
         StubClaude.bodies = []
         StubJev.answers = []
         StubJev.status = 200
+        StubJev.writesNext = 0
         StubJev.bodies = []
         StubJev.landed = [true]
         StubJev.checks = []
@@ -291,6 +302,24 @@ final class PilotJevTests: XCTestCase {
         XCTAssertEqual(StubJev.bodies.count, 2)
         // The close-up is the window's top right quarter, so its middle is (2240, 360) on screen.
         XCTAssertEqual(desk.did, [.click(.point(CGPoint(x: 1120, y: 180)), button: .left, count: 1)])
+    }
+
+    /// "Type this in for me": Claude asks what to type, and dictation starts instead of the question.
+    func testTypeThisInForMeStartsDictationInsteadOfAsking() async throws {
+        StubJev.writesNext = 0.97
+        StubClaude.replies = [.calls([.init(name: "done", input: #"{"message":"What should I type?"}"#, own: true)])]
+        let desk = FakeDesk()
+        let outcome = try await run("type this in for me", on: desk, jevGoesFirst: false)
+        XCTAssertNotNil(desk.dictation, "dictation started")
+        XCTAssertEqual(outcome, .done(nil))
+    }
+
+    func testAJobThatDoesntAskForTypingDoesntStartDictation() async throws {
+        StubJev.writesNext = 0.01
+        StubClaude.replies = [.calls([.init(name: "done", input: #"{"message":"What should I type?"}"#, own: true)])]
+        let desk = FakeDesk()
+        _ = try await run("open notes", on: desk, jevGoesFirst: false)
+        XCTAssertNil(desk.dictation)
     }
 
     func testAnswersToPilotsQuestionsSkipTheReflex() async throws {

@@ -117,4 +117,12 @@ final class SkyfallSessionFixesTests: XCTestCase {
         XCTAssertTrue(PilotEchoFilter.repeats("so I couldn't open it where is it installed tell me", of: said))
         XCTAssertFalse(PilotEchoFilter.repeats("I've already installed it in the applications folder", of: said))
     }
+
+    func testAStopAfterOtherWordsStillStops() {
+        XCTAssertEqual(PilotUtterance.classify("Just stop for a second. Can you let me know what you're doing?"), .stop(rest: "Can you let me know what you're doing"))
+        XCTAssertEqual(PilotUtterance.classify("OK stop"), .stop(rest: nil))
+        XCTAssertEqual(PilotUtterance.classify("Hey Skyfall, wait"), .stop(rest: nil))
+        XCTAssertEqual(PilotUtterance.classify("Just open the notes app please"), .instruction("Just open the notes app please"))
+        XCTAssertEqual(PilotUtterance.classify("Don't stop, keep going"), .instruction("Don't stop, keep going"))
+    }
 }

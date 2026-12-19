@@ -434,6 +434,15 @@ enum PilotAccessibility {
     }
 
     /// nil when the app in front doesn't tell what has the keyboard, as some browsers don't.
+    /// The name of whatever has the keyboard right now (any app), such as a text box's label.
+    static func focusedLabel() -> String? {
+        let systemWide = AXUIElementCreateSystemWide()
+        AXUIElementSetMessagingTimeout(systemWide, 0.08)
+        guard let focused = copy(systemWide, kAXFocusedUIElementAttribute) as! AXUIElement? else { return nil }
+        let text = label(of: focused, withoutValue: true)
+        return text.isEmpty ? nil : String(text.prefix(40))
+    }
+
     static func focusIsText() -> Bool? {
         let systemWide = AXUIElementCreateSystemWide()
         AXUIElementSetMessagingTimeout(systemWide, 0.08)

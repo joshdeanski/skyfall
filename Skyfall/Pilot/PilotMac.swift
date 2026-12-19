@@ -165,7 +165,7 @@ enum PilotMenus {
     }
 
     private static func usable(_ item: PilotMenuItem) -> Result<PilotMenuItem, PilotClaudeAction.Unreadable> {
-        item.enabled ? .success(item) : .failure(.init(reason: "“\(item.title)” is greyed out right now."))
+        item.enabled ? .success(item) : .failure(.init(reason: "“\(item.title)” is greyed out right now. That usually means another part of the window has the keyboard: click inside the part it's for, then try it again."))
     }
 
     /// Chooses a menu item without the mouse, whether its menu is open or not. Call it off the main thread.

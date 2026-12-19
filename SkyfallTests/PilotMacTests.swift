@@ -53,7 +53,8 @@ final class PilotMacTests: XCTestCase {
             if case .failure(let error) = PilotMenus.locate(path, in: menus) { return error.reason }
             return ""
         }
-        XCTAssertEqual(why("Edit", "Copy"), "“Copy” is greyed out right now.")
+        XCTAssertTrue(why("Edit", "Copy").hasPrefix("“Copy” is greyed out right now."))
+        XCTAssertTrue(why("Edit", "Copy").contains("click inside the part it's for"), "and what usually helps")
         XCTAssertEqual(why("Format", "Italic"), "There's no “Format > Italic”. “Format” has: Bold, Dashed List, Align Left, Align Right.")
         XCTAssertEqual(why("View", "Zoom"), "There's no “View > Zoom”. The menus are: Paper, Edit, Format.")
     }
