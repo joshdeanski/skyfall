@@ -1726,7 +1726,7 @@ final class PilotController {
             sessionLog?.write("The note taker couldn't look at the steps: \(error.localizedDescription)")
             return []
         }
-        return PilotAppNotes.lines(fromTaker: text, app: app)
+        return PilotAppNotes.lines(fromTaker: text, app: app, apps: Set(appNames))
     }
 
     func learned(_ note: String) {
@@ -2727,6 +2727,10 @@ extension PilotController: PilotDesk {
                 guard await confirm(reason, seconds: settings.confirmationSeconds) else { return result(false, "stopped by the user at the safety pause") }
             }
             lastInputAt = Date()
+            // An item ending in "…" opens a window or a sheet: what comes next waits for it. Keys sent
+            // straight after Import > Media… went nowhere, as the dialog wasn't up yet (19 December 2026).
+            let opensWindow = item.title.hasSuffix("…") || item.title.hasSuffix("...")
+            let windowsBefore = opensWindow ? PilotWindows.list().count : 0, titleBefore = opensWindow ? PilotWindows.frontWindowTitle() : nil
             do {
                 if try await !clickThroughMenus(trail) {
                     // A menu that can't be clicked through can still be told what to do.
@@ -2739,6 +2743,15 @@ extension PilotController: PilotDesk {
                 // Stopped halfway: don't leave a menu hanging open.
                 if PilotWindows.menuIsOpen { await Task { try? await self.input.press("escape") }.value }
                 return result(false, "interrupted")
+            }
+            if opensWindow {
+                let deadline = Date().addingTimeInterval(4)
+                while Date() < deadline, PilotWindows.list().count == windowsBefore, PilotWindows.frontWindowTitle() == titleBefore {
+                    try? await Task.sleep(for: .milliseconds(100))
+                }
+                if PilotWindows.list().count == windowsBefore, PilotWindows.frontWindowTitle() == titleBefore {
+                    return result(true, "OK, but no new window has opened yet: look before typing into it.")
+                }
             }
             return result(true, item.ticked ? "OK. It had a tick before, so if it's a switch it's off now." : nil)
         }

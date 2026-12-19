@@ -56,23 +56,33 @@ enum PilotAppNotes {
 
     /// For the quick model that reads a job's steps in the background.
     static let takerInstructions = """
-    You read the steps an assistant took in an app on a Mac. Each step is an action and what came of it. \
-    If some of them show the assistant struggling, and then what worked, or what doesn't work in this \
-    app, write that down for next time: at most two lines, each "App name: what works", such as a menu \
-    path, a shortcut, where a setting is, what to click first, or what to avoid. About the app itself, \
-    never about this user's files, names or request. If nothing is worth keeping, reply NONE.
+    You read the steps an assistant took on a Mac. Each step starts with the app it was in, in brackets, \
+    then the action and what came of it. If some of them show the assistant struggling, and then what \
+    worked, or what doesn't work in an app, write that down for next time: at most two lines, each \
+    starting with the name of the app it's about, as in the brackets, then a colon, then what works, \
+    such as a menu path, a shortcut, where a setting is, what to click first, or what to avoid. About \
+    the app itself, never about this user's files, names or request, and only what the steps show. \
+    If nothing is worth keeping, reply NONE.
     """
 
     static func takerQuestion(app: String, request: String, steps: [String]) -> String {
         "App: \(app)\nThe user asked: \(request)\nSteps, oldest first:\n" + steps.joined(separator: "\n")
     }
 
-    /// The lines worth keeping from what the note taker said, each starting with the app's name.
-    static func lines(fromTaker text: String, app: String) -> [String] {
+    /// The lines worth keeping from what the note taker said, each starting with the app's name. A line
+    /// that names one of `apps` keeps it; one that doesn't goes to `app`, the one in front. A note about
+    /// DaVinci Resolve went to Notes, which was in front when it was made (19 December 2026).
+    static func lines(fromTaker text: String, app: String, apps: Set<String> = []) -> [String] {
         text.split(separator: "\n").map { $0.trimmingCharacters(in: .whitespaces).trimmingCharacters(in: CharacterSet(charactersIn: "-•* ")) }
             .filter { !$0.isEmpty && $0.uppercased() != "NONE" && $0.count >= 12 }
             .prefix(2)
-            .map { $0.lowercased().hasPrefix(app.lowercased() + ":") ? $0 : "\(app): \($0)" }
+            .map { line in
+                if let colon = line.firstIndex(of: ":") {
+                    let named = line[..<colon].trimmingCharacters(in: .whitespaces)
+                    if named.lowercased() == app.lowercased() || apps.contains(where: { $0.lowercased() == named.lowercased() }) { return line }
+                }
+                return "\(app): \(line)"
+            }
     }
 
     static func forgetAll(in folder: URL = folder) {

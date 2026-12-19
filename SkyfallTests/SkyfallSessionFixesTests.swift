@@ -161,5 +161,10 @@ final class SkyfallSessionFixesTests: XCTestCase {
         XCTAssertEqual(PilotAppNotes.lines(fromTaker: "- Zoom to Fit needs a click in the page first\nPaper: export is under File > Export", app: "Paper"),
                        ["Paper: Zoom to Fit needs a click in the page first", "Paper: export is under File > Export"])
         XCTAssertEqual(PilotAppNotes.lines(fromTaker: "a\nb\nc: one\nd: two\ne: three", app: "Paper").count, 0, "too short to be worth keeping")
+        // About another app than the one in front: it goes to the app it names.
+        XCTAssertEqual(PilotAppNotes.lines(fromTaker: "DaVinci Resolve: the window can't be moved with place_window", app: "Notes", apps: ["DaVinci Resolve", "Notes"]),
+                       ["DaVinci Resolve: the window can't be moved with place_window"])
+        XCTAssertEqual(PilotAppNotes.lines(fromTaker: "Zoom to Fit: needs a click in the timeline", app: "Paper", apps: ["Paper"]),
+                       ["Paper: Zoom to Fit: needs a click in the timeline"], "a colon after something that isn't an app")
     }
 }
