@@ -421,7 +421,10 @@ final class PilotController {
             if other != nil {
                 // Skyfall's own Settings count too: that's where "Look and logs" was said.
                 let bounds = self.overlay.displayBounds.isEmpty ? CGDisplayBounds(CGMainDisplayID()) : self.overlay.displayBounds
-                let scene = await PilotAccessibility.scan(displayBounds: bounds, budget: 0.12, excludingPID: nil)
+                // Skyfall's own windows can only be read on the main thread (see `mayRead`).
+                let scene = PilotAccessibility.ownAppInFront
+                    ? PilotAccessibility.scanSync(displayBounds: bounds, budget: 0.12, excludingPID: nil)
+                    : await PilotAccessibility.scan(displayBounds: bounds, budget: 0.12)
                 var seen = Set<String>()
                 moment.onScreen = scene.elements.map(\.label).filter { (2...40).contains($0.count) && seen.insert($0.lowercased()).inserted }
             }

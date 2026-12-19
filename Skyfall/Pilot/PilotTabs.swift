@@ -72,6 +72,7 @@ enum PilotTabs {
     }
 
     private static func copy(_ element: AXUIElement, _ name: String) -> CFTypeRef? {
+        guard PilotAccessibility.mayRead(element) else { return nil }
         var value: CFTypeRef?
         return AXUIElementCopyAttributeValue(element, name as CFString, &value) == .success ? value : nil
     }

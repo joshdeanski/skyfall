@@ -72,6 +72,7 @@ enum PilotMenus {
 
     private static func item(_ element: AXUIElement) -> PilotMenuItem? {
         var found: CFArray?
+        guard PilotAccessibility.mayRead(element) else { return nil }
         guard AXUIElementCopyMultipleAttributeValues(element, attributes as CFArray, [], &found) == .success, let values = found as? [Any], values.count == attributes.count,
               let title = values[0] as? String, !title.isEmpty else { return nil }
         var item = PilotMenuItem(title, shortcut: shortcut(values[3] as? String, modifiers: values[4] as? Int, key: values[5] as? Int),
@@ -170,7 +171,7 @@ enum PilotMenus {
 
     /// Chooses a menu item without the mouse, whether its menu is open or not. Call it off the main thread.
     static func choose(_ item: PilotMenuItem) -> (ok: Bool, detail: String?) {
-        guard let element = item.element else { return (false, "“\(item.title)” couldn't be chosen.") }
+        guard let element = item.element, PilotAccessibility.mayRead(element) else { return (false, "“\(item.title)” couldn't be chosen.") }
         AXUIElementSetMessagingTimeout(element, 1)
         switch AXUIElementPerformAction(element, kAXPressAction as CFString) {
         // An app that opens a dialog only answers once that closes.
@@ -184,12 +185,14 @@ enum PilotMenus {
 
     private static func element(_ parent: AXUIElement, _ name: String) -> AXUIElement? {
         var value: CFTypeRef?
+        guard PilotAccessibility.mayRead(parent) else { return nil }
         guard AXUIElementCopyAttributeValue(parent, name as CFString, &value) == .success, let value, CFGetTypeID(value) == AXUIElementGetTypeID() else { return nil }
         return (value as! AXUIElement)
     }
 
     private static func children(of parent: AXUIElement) -> [AXUIElement] {
         var value: CFTypeRef?
+        guard PilotAccessibility.mayRead(parent) else { return [] }
         guard AXUIElementCopyAttributeValue(parent, kAXChildrenAttribute as CFString, &value) == .success else { return [] }
         return value as? [AXUIElement] ?? []
     }
@@ -233,7 +236,7 @@ enum PilotArranger {
         let app = AXUIElementCreateApplication(pid)
         AXUIElementSetMessagingTimeout(app, 0.5)
         var value: CFTypeRef?
-        guard AXUIElementCopyAttributeValue(app, kAXWindowsAttribute as CFString, &value) == .success, let windows = value as? [AXUIElement], !windows.isEmpty else {
+        guard PilotAccessibility.mayRead(app), AXUIElementCopyAttributeValue(app, kAXWindowsAttribute as CFString, &value) == .success, let windows = value as? [AXUIElement], !windows.isEmpty else {
             return .failure(.init(reason: "It has no window that can be moved."))
         }
         func text(_ element: AXUIElement, _ name: String) -> String? { copy(element, name) as? String }
@@ -333,6 +336,7 @@ enum PilotArranger {
     }
 
     private static func copy(_ element: AXUIElement, _ name: String) -> CFTypeRef? {
+        guard PilotAccessibility.mayRead(element) else { return nil }
         var value: CFTypeRef?
         return AXUIElementCopyAttributeValue(element, name as CFString, &value) == .success ? value : nil
     }

@@ -163,7 +163,23 @@ enum PilotAccessibility {
 
     /// Chromium browsers and Electron apps only build their accessibility tree once an assistive
     /// app asks for it. Without this, a browser page shows Pilot nothing but OCR'd text.
+    /// macOS answers accessibility questions about Skyfall's own windows on the thread that asks,
+    /// and SwiftUI then works out those windows' views right there. Off the main thread that stops
+    /// the app, so Skyfall's own windows are only ever read on the main thread.
+    nonisolated static func mayRead(_ element: AXUIElement) -> Bool {
+        if Thread.isMainThread { return true }
+        var pid: pid_t = 0
+        // The whole-system element asks whichever app is in front.
+        guard AXUIElementGetPid(element, &pid) == .success, pid != 0 else { return !ownAppInFront }
+        return pid != getpid()
+    }
+
+    nonisolated static var ownAppInFront: Bool {
+        NSWorkspace.shared.frontmostApplication?.processIdentifier == getpid()
+    }
+
     static func wakeAccessibility(_ app: AXUIElement, pid: pid_t, enhanced: Bool) {
+        guard mayRead(app) else { return }
         let (needsManual, needsEnhanced) = accessibilityLock.withLock { () -> (Bool, Bool) in
             let manual = wokenPIDs.insert(pid).inserted
             let enhance = enhanced && enhancedPIDs.insert(pid).inserted
@@ -186,7 +202,9 @@ enum PilotAccessibility {
             return all
         }
         for pid in pids {
-            AXUIElementSetAttributeValue(AXUIElementCreateApplication(pid), "AXEnhancedUserInterface" as CFString, kCFBooleanFalse)
+            let app = AXUIElementCreateApplication(pid)
+            guard mayRead(app) else { continue }
+            AXUIElementSetAttributeValue(app, "AXEnhancedUserInterface" as CFString, kCFBooleanFalse)
         }
     }
 
@@ -364,6 +382,7 @@ enum PilotAccessibility {
     }
 
     static func copy(_ element: AXUIElement, _ attribute: String) -> AnyObject? {
+        guard mayRead(element) else { return nil }
         var value: AnyObject?
         guard AXUIElementCopyAttributeValue(element, attribute as CFString, &value) == .success else { return nil }
         return value
@@ -464,6 +483,7 @@ enum PilotAccessibility {
     nonisolated static func itemFrame(at point: CGPoint) -> CGRect? {
         let systemWide = AXUIElementCreateSystemWide()
         AXUIElementSetMessagingTimeout(systemWide, 0.15)
+        guard mayRead(systemWide) else { return nil }
         var found: AXUIElement?
         guard AXUIElementCopyElementAtPosition(systemWide, Float(point.x), Float(point.y), &found) == .success, var element = found else { return nil }
         var pid: pid_t = 0
@@ -486,6 +506,7 @@ enum PilotAccessibility {
     static func elementLabel(at point: CGPoint) -> (role: String, label: String, app: String?)? {
         let systemWide = AXUIElementCreateSystemWide()
         AXUIElementSetMessagingTimeout(systemWide, 0.1)
+        guard mayRead(systemWide) else { return nil }
         var element: AXUIElement?
         guard AXUIElementCopyElementAtPosition(systemWide, Float(point.x), Float(point.y), &element) == .success,
               let element else { return nil }
