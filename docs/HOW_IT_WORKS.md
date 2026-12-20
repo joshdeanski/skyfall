@@ -39,7 +39,10 @@ against unit tests passing.
    until the user says stop, can't be finished early (`PilotPace`, `stillToGo`).
 
 The whole conversation of a job is kept (`PilotJobMemory`), so "a bit higher" or "keep going" builds on
-everything that was tried, up to the last six screenshots and about 50,000 characters. A new job starts fresh.
+everything that was tried, up to about 50,000 characters, with only the latest one to three screenshots: every
+screenshot still in the conversation is uploaded again with each request, and each reply waited longer for every
+one kept. With Claude Code sign-in, a new `claude` process takes over the job whenever old screenshots go, since
+a process can't forget any. A new job starts fresh.
 
 Because old screenshots go, what Claude reads and will need later (a task's instructions, rules, codes) it
 keeps with `remember`. Notes stay for the whole job, survive shortening, and go to the next job in the same

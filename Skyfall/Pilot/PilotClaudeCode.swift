@@ -30,11 +30,14 @@ enum PilotClaudeAccess: String, Codable, CaseIterable, Identifiable, Sendable {
 ///
 /// The CLI takes no tools from outside, so Pilot's tools are described in the system prompt and
 /// Claude writes each action as a `CALL name {json}` line, which is turned back into a tool call
-/// as soon as the line is complete. A request with tools keeps one process open for the job and
-/// sends only what's new since Claude's last reply; one without tools runs once and ends.
+/// as soon as the line is complete. A request with tools keeps a process open and sends only what's
+/// new since Claude's last reply, until Skyfall drops old screenshots: then a new process is told the
+/// job so far. One without tools runs once and ends.
 final class PilotClaudeCodeClient: ChatStreaming, @unchecked Sendable {
     private let lock = NSLock()
     private var process: PilotClaudeCodeProcess?
+    /// Claude's last reply went on past where it was stopped, and it hasn't been told.
+    private var cut = false
 
     init() {}
 
@@ -60,9 +63,7 @@ final class PilotClaudeCodeClient: ChatStreaming, @unchecked Sendable {
             let content: [[String: Any]]
             do {
                 if acts {
-                    let (kept, fresh) = try self.session(model: request.modelID, systemPrompt: system, effort: effort)
-                    process = kept
-                    content = fresh ? Self.transcript(request.messages) : Self.newSinceLastReply(request.messages)
+                    (process, content) = try self.session(for: request.messages, model: request.modelID, systemPrompt: system, effort: effort)
                 } else {
                     process = try PilotClaudeCodeProcess(model: request.modelID, systemPrompt: system, effort: effort)
                     content = Self.transcript(request.messages)
@@ -73,11 +74,19 @@ final class PilotClaudeCodeClient: ChatStreaming, @unchecked Sendable {
             }
             let reading = Task {
                 var calls = PilotClaudeCodeCalls()
+                if acts { calls.known = Self.known(request) }
+                var left = false
                 do {
                     for try await delta in process.send(content) {
                         for event in calls.read(delta) { continuation.yield(event) }
+                        // A step whose result Claude has to see: the reply ends there, and the process stays.
+                        if acts, calls.isFinished, !left {
+                            left = true
+                            process.leaveTurn()
+                        }
                     }
                     for event in calls.end() { continuation.yield(event) }
+                    if calls.wentOn { self.lock.withLock { self.cut = true } }
                     if !acts { process.terminate() }
                     continuation.finish()
                 } catch {
@@ -93,16 +102,40 @@ final class PilotClaudeCodeClient: ChatStreaming, @unchecked Sendable {
         }
     }
 
-    /// The job's process, started again (and told the job so far) if it ended or no longer fits.
-    private func session(model: String, systemPrompt: String, effort: String) throws -> (PilotClaudeCodeProcess, fresh: Bool) {
+    /// The steps Claude can take in this request.
+    static func known(_ request: ChatRequest) -> Set<String> {
+        Set(request.tools.map(\.name) + (request.anthropicTools.isEmpty ? [] : computerActions.map(\.name)))
+    }
+
+    static let wasCut = "(Your last reply went on past a step whose result you needed to see, so it was stopped at that step: nothing you wrote after it was done.)"
+
+    /// The job's process and what to send it. A process holds every screenshot it was ever sent and
+    /// uploads them all again with each request, so once it holds ones Skyfall has dropped, a new one
+    /// starts with the job so far: what Skyfall keeps. Kept for a whole job, one process made each reply
+    /// wait 2.1 s more for every megabyte of pictures, 25 s by the 82nd step (20 December 2026).
+    private func session(for messages: [APIMessage], model: String, systemPrompt: String, effort: String) throws -> (PilotClaudeCodeProcess, [[String: Any]]) {
         try lock.withLock {
+            let kept = messages.reduce(0) { $0 + $1.images.count }
             if let process, process.isRunning, process.model == model, process.systemPrompt == systemPrompt, process.effort == effort {
-                return (process, !process.hasAnswered)
+                guard process.hasAnswered else {
+                    process.hold(kept)
+                    return (process, Self.transcript(messages))
+                }
+                let new = Self.newSinceLastReply(messages)
+                let more = new.filter { $0["type"] as? String == "image" }.count
+                if process.imagesHeld + more <= kept {
+                    process.hold(more)
+                    let told = process.takeCut() || cut
+                    cut = false
+                    return (process, (told ? [["type": "text", "text": Self.wasCut]] : []) + new)
+                }
             }
             process?.terminate()
+            cut = false
             let fresh = try PilotClaudeCodePool.take(model: model, systemPrompt: systemPrompt, effort: effort)
             process = fresh
-            return (fresh, true)
+            fresh.hold(kept)
+            return (fresh, Self.transcript(messages))
         }
     }
 
@@ -162,7 +195,7 @@ final class PilotClaudeCodeClient: ChatStreaming, @unchecked Sendable {
             #"CALL type {"text": "hello"}"#,
             #"CALL done {}"#,
             "",
-            "Each action runs as soon as its line is complete, in the order you write them, so write the whole chain you can predict in one reply. After your reply you're told what came of each action, by name, and shown the screen. Write no other text: only CALL lines. Coordinates are in screenshot pixels.",
+            "Each action runs as soon as its line is complete, in the order you write them, so write the whole chain you can predict in one reply. After your reply you're told what came of each action, by name, and shown the screen. A reply ends at the first step whose result you need to see, such as `look`, `expect` or `done`: nothing after it is done. Write no other text: only CALL lines. Coordinates are in screenshot pixels.",
         ]
         if computer {
             lines += ["", "## The mouse and keyboard", ""]
@@ -234,21 +267,44 @@ final class PilotClaudeCodeClient: ChatStreaming, @unchecked Sendable {
     }
 }
 
-/// Turns Claude's streamed text back into tool calls, line by line.
+/// Turns Claude's streamed text back into tool calls, line by line, each as soon as it's complete:
+/// `CALL name {json}` lines, and `<invoke name="…">` blocks, the form Claude falls back to by itself.
+/// Sonnet wrote both in one reply; only the `CALL` lines were taken, so clicks it wrote the other way
+/// were dropped without a word, 24 times in one run (20 December 2026).
 struct PilotClaudeCodeCalls {
+    /// After one of these, Claude has to see what came of it before it can go on, so the reply ends
+    /// there: anything after it is guessed. One reply wrote out 150 looks in a row and took 41 s.
+    static let lastInAReply: Set<String> = ["look", "screenshot", "zoom", "expect", "done", "hand_over", "take_dictation"]
+    /// The most steps taken from one reply.
+    static let mostCalls = 12
+
     private var pending = ""
     /// A call whose JSON went over more than one line.
     private var unfinished: (name: String, json: String, lines: Int)?
+    /// An `<invoke>` block that hasn't closed yet.
+    private var invoking: String?
     private var count = 0
+    /// The steps there are. Others are made up: Claude wrote a step named `x` that failed and kept the
+    /// click and look after it from being done, twice, and then a reply with nothing in it (20 December 2026).
+    var known: Set<String>?
+    /// Made-up steps left out.
+    private(set) var leftOut: [String] = []
+    /// The reply has gone as far as it can: what follows isn't read.
+    private(set) var isFinished = false
+    /// The step it ended at.
+    private(set) var endedAt: String?
+    /// Claude wrote more after that step, none of which was taken.
+    private(set) var wentOn = false
 
     mutating func read(_ delta: String) -> [StreamEvent] {
         pending += delta
         var events: [StreamEvent] = []
-        while let newline = pending.firstIndex(of: "\n") {
+        while !isFinished, let newline = pending.firstIndex(of: "\n") {
             let line = String(pending[..<newline])
             pending.removeSubrange(...newline)
             events += take(line, last: false)
         }
+        if isFinished, !wentOn, !pending.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { wentOn = true }
         return events
     }
 
@@ -260,35 +316,89 @@ struct PilotClaudeCodeCalls {
         }
         if let open = unfinished {
             unfinished = nil
-            events.append(call(open.name, open.json))
+            events += call(open.name, open.json)
+        }
+        if let block = invoking {
+            invoking = nil
+            events += calls(writtenIn: block)
         }
         return events
     }
 
     private mutating func take(_ raw: String, last: Bool) -> [StreamEvent] {
+        guard !isFinished else { return [] }
         if var open = unfinished {
             open.json += "\n" + raw
             open.lines += 1
             if Self.isJSON(open.json) || open.lines > 40 {
                 unfinished = nil
-                return [call(open.name, open.json)]
+                return call(open.name, open.json)
             }
             unfinished = open
             return []
         }
+        if let block = invoking {
+            // A new block before this one closed: this one ends where the next begins.
+            if Self.opensInvoke(raw) {
+                invoking = nil
+                return calls(writtenIn: block) + take(raw, last: last)
+            }
+            let joined = block + "\n" + raw
+            if Self.closesInvoke(raw) {
+                invoking = nil
+                return calls(writtenIn: joined)
+            }
+            invoking = joined
+            return []
+        }
+        let trimmed = raw.trimmingCharacters(in: .whitespaces)
+        if Self.isWrapping(trimmed) { return [] }
+        if Self.opensInvoke(trimmed) {
+            if Self.closesInvoke(trimmed) { return calls(writtenIn: raw) }
+            invoking = raw
+            return []
+        }
         guard let (name, json) = Self.parse(raw) else {
-            return raw.trimmingCharacters(in: .whitespaces).isEmpty ? [] : [.text(raw + (last ? "" : "\n"))]
+            return trimmed.isEmpty ? [] : [.text(raw + (last ? "" : "\n"))]
         }
         if json.hasPrefix("{"), !Self.isJSON(json), !last {
             unfinished = (name, json, 1)
             return []
         }
-        return [call(name, json)]
+        return call(name, json)
     }
 
-    private mutating func call(_ name: String, _ json: String) -> StreamEvent {
+    private mutating func calls(writtenIn block: String) -> [StreamEvent] {
+        (PilotClaudeBrain.writtenCalls(in: block)?.calls ?? []).flatMap { call($0.name, $0.arguments) }
+    }
+
+    private mutating func call(_ name: String, _ json: String) -> [StreamEvent] {
+        guard !isFinished else { return [] }
+        if let known, !known.contains(name) {
+            leftOut.append(name)
+            return []
+        }
         count += 1
-        return .toolCalls([APIToolCall(id: "cc_\(count)_\(UUID().uuidString.prefix(6))", name: name, arguments: json.isEmpty ? "{}" : json)])
+        if Self.lastInAReply.contains(name) || count >= Self.mostCalls {
+            isFinished = true
+            endedAt = name
+        }
+        return [.toolCalls([APIToolCall(id: "cc_\(count)_\(UUID().uuidString.prefix(6))", name: name, arguments: json.isEmpty ? "{}" : json)])]
+    }
+
+    static func opensInvoke(_ line: String) -> Bool {
+        line.range(of: #"<(?:\w+:)?invoke\b"#, options: .regularExpression) != nil
+    }
+
+    /// The block's end, or a block that is closed in itself, like `<invoke name="look" />`.
+    static func closesInvoke(_ line: String) -> Bool {
+        line.range(of: #"</(?:\w+:)?invoke\s*>|<(?:\w+:)?invoke\b[^>]*/>"#, options: .regularExpression) != nil
+    }
+
+    /// Lines that aren't words: code fences, and a tag alone such as `<function_calls>`, `<look>` or
+    /// `<invoke_placeholder>`, which Claude wrote around its steps.
+    static func isWrapping(_ line: String) -> Bool {
+        line.range(of: #"^(```[\w-]*|</?[A-Za-z_][\w:.-]*\s*/?>)$"#, options: .regularExpression) != nil
     }
 
     /// `CALL name {json}`, allowing for a bullet, backticks or a colon around it.
@@ -345,9 +455,22 @@ final class PilotClaudeCodeProcess: @unchecked Sendable {
     private var stderrTail = ""
     private var exited = false
     private var sent = false
+    /// Messages sent whose turn hasn't ended yet. The CLI takes them in order, so what it writes
+    /// belongs to the oldest; Skyfall waits on the newest.
+    private var openTurns = 0
+    /// Skyfall stopped reading the oldest turn: its words are dropped, and if it goes on writing, it's stopped.
+    private var oldestLeft = false
+    private var interruptSent = false
+    private var cut = false
+    /// Screenshots this process has been sent, which it holds for as long as it runs.
+    private var images = 0
     private(set) var isReady = false
 
+    /// For tests: a stand-in for the CLI.
+    nonisolated(unsafe) static var executableOverride: URL?
+
     static func executableURL() -> URL? {
+        if let executableOverride { return executableOverride }
         let home = FileManager.default.homeDirectoryForCurrentUser.path
         let candidates = [
             "\(home)/.local/bin/claude",
@@ -443,6 +566,9 @@ final class PilotClaudeCodeProcess: @unchecked Sendable {
                 self.continuation?.finish()
                 self.continuation = continuation
                 sent = true
+                openTurns += 1
+                // A turn still open from before is one Skyfall has stopped reading.
+                if openTurns > 1 { oldestLeft = true }
                 return false
             }
             if alreadyExited {
@@ -451,9 +577,7 @@ final class PilotClaudeCodeProcess: @unchecked Sendable {
             }
             let message: [String: Any] = ["type": "user", "message": ["role": "user", "content": content]]
             do {
-                var data = try JSONSerialization.data(withJSONObject: message)
-                data.append(0x0A)
-                try stdin.fileHandleForWriting.write(contentsOf: data)
+                try write(message)
             } catch {
                 lock.withLock { self.continuation = nil }
                 continuation.finish(throwing: PilotClaudeCodeError.failed("Couldn't talk to Claude Code: \(error.localizedDescription)"))
@@ -463,6 +587,46 @@ final class PilotClaudeCodeProcess: @unchecked Sendable {
                 if case .cancelled = reason { self?.terminate() }
             }
         }
+    }
+
+    /// Skyfall has read all it needs of the reply being written. The process goes on with the job:
+    /// the rest of the reply is dropped, and if Claude keeps writing, it's stopped.
+    func leaveTurn() {
+        let continuation = lock.withLock { () -> AsyncThrowingStream<String, Error>.Continuation? in
+            guard openTurns > 0 else { return nil }
+            oldestLeft = true
+            let value = self.continuation
+            self.continuation = nil
+            return value
+        }
+        continuation?.finish()
+    }
+
+    /// Whether a reply was stopped since this was last asked, so Claude can be told.
+    func takeCut() -> Bool {
+        lock.withLock {
+            defer { cut = false }
+            return cut
+        }
+    }
+
+    var imagesHeld: Int { lock.withLock { images } }
+
+    func hold(_ more: Int) {
+        lock.withLock { images += more }
+    }
+
+    private let writing = NSLock()
+
+    private func write(_ object: [String: Any]) throws {
+        var data = try JSONSerialization.data(withJSONObject: object)
+        data.append(0x0A)
+        try writing.withLock { try stdin.fileHandleForWriting.write(contentsOf: data) }
+    }
+
+    /// Stops the reply being written; the process stays, with the job so far.
+    private func interrupt() {
+        try? write(["type": "control_request", "request_id": "skyfall_\(UUID().uuidString.prefix(8))", "request": ["subtype": "interrupt"]])
     }
 
     func terminate() {
@@ -499,10 +663,24 @@ final class PilotClaudeCodeProcess: @unchecked Sendable {
         case .ready:
             lock.withLock { isReady = true }
         case .text(let delta):
-            let continuation = lock.withLock { self.continuation }
+            let (continuation, stop) = lock.withLock { () -> (AsyncThrowingStream<String, Error>.Continuation?, Bool) in
+                guard oldestLeft else { return (self.continuation, false) }
+                // Words of a reply Skyfall has left: Claude is still writing, so it's stopped.
+                guard !interruptSent, !delta.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return (nil, false) }
+                interruptSent = true
+                cut = true
+                return (nil, true)
+            }
             continuation?.yield(delta)
+            if stop { interrupt() }
         case .result(let error):
             let continuation = lock.withLock { () -> AsyncThrowingStream<String, Error>.Continuation? in
+                openTurns = max(0, openTurns - 1)
+                let left = oldestLeft
+                oldestLeft = false
+                interruptSent = false
+                // The end of a reply Skyfall had left, stopped or not, is no news.
+                guard !left, openTurns == 0 else { return nil }
                 let value = self.continuation
                 self.continuation = nil
                 return value

@@ -441,10 +441,13 @@ final class PilotClaudeBrain: PilotBrain {
 
     // MARK: Conversation
 
-    /// Old screenshots are dropped in batches: each one is uploaded again with every request, and
-    /// dropping one at a time would throw away Anthropic's cache on every step.
-    static let mostScreens = 6
-    static let screensKept = 2
+    /// Every screenshot still in the conversation is uploaded again with every request, cached or
+    /// not, and the wait for each reply grew with them: 2.1 s more for every megabyte of pictures in
+    /// a run that kept them all (20 December 2026), against no change at all for as many tokens of
+    /// text. So a request carries one to three: they're dropped together rather than one a step,
+    /// since a drop throws away Anthropic's cache from the oldest one dropped on.
+    nonisolated static let mostScreens = 3
+    nonisolated static let screensKept = 1
 
     @discardableResult
     static func dropOldScreens(_ messages: inout [APIMessage]) -> Bool {
@@ -609,6 +612,49 @@ final class PilotClaudeBrain: PilotBrain {
         return "\(call.name) \(input.prefix(110)) → " + (failed ? "FAILED: " : "") + String(result.prefix(150))
     }
 
+    /// The computer toolset's own actions, for steps written out as text, which say no toolset.
+    nonisolated static let computerActions: Set<String> = ["screenshot", "zoom", "left_click", "double_click", "triple_click", "right_click",
+                                               "mouse_move", "left_click_drag", "scroll", "type", "key", "wait"]
+
+    /// Steps Claude wrote out as text instead of taking them: `<invoke name="expect">…` came as its
+    /// words, ended the job and showed in the bubble, after a few replies of steps written out and not
+    /// taken (20 December 2026). Gives back the steps, and the words around them. Nil when there are none.
+    nonisolated static func writtenCalls(in text: String) -> (calls: [APIToolCall], rest: String)? {
+        guard text.range(of: #"<(?:\w+:)?invoke\b"#, options: .regularExpression) != nil else { return nil }
+        let invoke = try! NSRegularExpression(
+            pattern: #"<(?:\w+:)?invoke\s+name\s*=\s*["']([^"']*)["']\s*/?>(.*?)(?:</(?:\w+:)?invoke\s*>|(?=<(?:\w+:)?invoke\b)|\z)"#,
+            options: .dotMatchesLineSeparators)
+        let parameter = try! NSRegularExpression(
+            pattern: #"<(?:\w+:)?parameter\s+name\s*=\s*["']([^"']*)["']\s*>(.*?)(?:</(?:\w+:)?parameter\s*>|(?=<(?:\w+:)?parameter\b)|\z)"#,
+            options: .dotMatchesLineSeparators)
+        let whole = text as NSString
+        var calls: [APIToolCall] = []
+        for (index, match) in invoke.matches(in: text, range: NSRange(location: 0, length: whole.length)).enumerated() {
+            let name = whole.substring(with: match.range(at: 1)).trimmingCharacters(in: .whitespaces)
+            guard !name.isEmpty else { continue }
+            let body = whole.substring(with: match.range(at: 2)) as NSString
+            var input: [String: Any] = [:]
+            for found in parameter.matches(in: body as String, range: NSRange(location: 0, length: body.length)) {
+                let key = body.substring(with: found.range(at: 1))
+                let value = body.substring(with: found.range(at: 2))
+                let trimmed = value.trimmingCharacters(in: .whitespacesAndNewlines)
+                // Lists such as a coordinate are JSON; everything else is read as text, which numbers are read from too.
+                if trimmed.hasPrefix("[") || trimmed.hasPrefix("{"), let parsed = try? JSONSerialization.jsonObject(with: Data(trimmed.utf8)) {
+                    input[key] = parsed
+                } else {
+                    input[key] = value
+                }
+            }
+            let arguments = (try? JSONSerialization.data(withJSONObject: input)).map { String(decoding: $0, as: UTF8.self) } ?? "{}"
+            calls.append(APIToolCall(id: "toolu_written_\(UUID().uuidString.prefix(8))_\(index)", name: name, arguments: arguments,
+                                     toolset: computerActions.contains(name) ? "computer" : nil))
+        }
+        let rest = invoke.stringByReplacingMatches(in: text, range: NSRange(location: 0, length: whole.length), withTemplate: "")
+            .replacingOccurrences(of: #"</?(?:\w+:)?function_calls\s*>"#, with: "", options: .regularExpression)
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        return (calls, rest)
+    }
+
     // MARK: Notes as it goes
 
     /// After steps that went wrong, a quick model reads them in the background and keeps a note on
@@ -754,6 +800,7 @@ final class PilotClaudeBrain: PilotBrain {
         open(task, history: history, goesOn: continues, news: tell(await news.value), picture: frame.jpeg, notesBefore: notesBefore)
 
         var uselessReplies = 0
+        var emptyReplies = 0
         // The last click, until it's known whether it registered.
         var unchecked: PilotClick?
         // Where clicks went in this request. A second click on the same spot, such as a drawing tool
@@ -1262,6 +1309,23 @@ final class PilotClaudeBrain: PilotBrain {
             }
             try Task.checkCancellation()
 
+            // Steps written out as words are taken, and never kept as words: once in the conversation,
+            // Claude copies them, and they'd end the job as its answer (20 December 2026). Next to steps
+            // it did take, they're the same steps again.
+            if let written = Self.writtenCalls(in: said) {
+                said = written.rest
+                if calls.isEmpty, !written.calls.isEmpty {
+                    desk.note("Claude wrote out \(written.calls.count) step\(written.calls.count == 1 ? "" : "s") instead of taking \(written.calls.count == 1 ? "it" : "them"), so \(written.calls.count == 1 ? "it's" : "they're") taken.")
+                    opensGate()
+                    for call in written.calls {
+                        try await handle(call)
+                        if problem == Self.interrupted { break }
+                    }
+                } else {
+                    desk.note("Left out steps Claude wrote out as words\(calls.isEmpty ? "" : " next to the ones it took").")
+                }
+            }
+
             said = said.trimmingCharacters(in: .whitespacesAndNewlines)
             if !said.isEmpty { desk.note("model said: \(said.prefix(300))") }
             recordUsage()
@@ -1293,6 +1357,17 @@ final class PilotClaudeBrain: PilotBrain {
             // Words alone end a request too, but not a job that goes on.
             var notOver: String?
             if finished == nil, calls.isEmpty, !said.isEmpty, !desk.hasNewWords { notOver = try await stillToGo(said) }
+            // A reply with neither steps nor words is no answer: taken for one, it ended a job that was
+            // meant to go on, without a word (20 December 2026). Claude is asked again, twice at most.
+            if finished == nil, calls.isEmpty, said.isEmpty, !desk.hasNewWords {
+                emptyReplies += 1
+                if emptyReplies <= 2 {
+                    desk.note("Claude's reply had no steps and no words, so it's asked again.")
+                    notOver = Self.emptyReply
+                }
+            } else {
+                emptyReplies = 0
+            }
             let message = notOver != nil ? nil : finished?.message ?? (calls.isEmpty ? said : nil)
             if let message, !desk.hasNewWords {
                 desk.setThinking(false)
@@ -1366,6 +1441,8 @@ final class PilotClaudeBrain: PilotBrain {
     static let longestExpectOnATour = 8.0
     /// Told once Jev has heard that the job has a goal, and again with each request in the job. Told
     /// nothing, Haiku played one move, said it would wait for the reply, and called `done` (18 December 2026).
+    static let emptyReply = "Your last reply had no steps in it and no words, so nothing was done. Take the next step, or say what you found."
+
     static let keepAtIt = "Keep at this until it's reached, however many steps it takes. When something has to happen first, such as someone else's turn or a reply, `expect` it with a long `within`, then go on. Finish only once it's reached, or they say stop."
 
     /// What Jev made of the request, for the job as a whole.
@@ -1830,7 +1907,7 @@ enum PilotClaudeAction: Equatable {
             guard !text("app").isEmpty, let area = try area(input["area"], named: "area") else { throw Unreadable(reason: "`app` and `area` are needed.") }
             return .run(.place(app: text("app"), window: text("window").isEmpty ? nil : text("window"), area: area), modifiers: [])
         case "take_dictation":
-            return .dictate(.init(style: text("style"), newLines: (input["new_lines"] as? NSNumber)?.boolValue ?? false), shows: text("shows").isEmpty ? nil : text("shows"))
+            return .dictate(.init(style: text("style"), newLines: (input["new_lines"] as? NSNumber)?.boolValue ?? (input["new_lines"] as? String == "true")), shows: text("shows").isEmpty ? nil : text("shows"))
         case "drag_path":
             let listed = input["points"] as? [Any] ?? (input["points"] as? String).flatMap { try? JSONSerialization.jsonObject(with: Data($0.utf8)) as? [Any] } ?? []
             let points = try listed.compactMap { try point($0, named: "points") }

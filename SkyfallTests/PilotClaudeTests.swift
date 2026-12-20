@@ -249,6 +249,68 @@ final class PilotClaudeBrainTests: XCTestCase {
         XCTAssertEqual(results.last?["text"] as? String, "The user just said: no, the blue one")
     }
 
+    func testStepsWrittenOutAsWordsAreTakenAndNeverShown() async throws {
+        StubClaude.replies = [
+            .text("<invoke name=\"key\">\n<parameter name=\"text\">1</parameter>\n</invoke>\n<invoke name=\"left_click\">\n<parameter name=\"coordinate\">[427, 463]</parameter>\n</invoke>"),
+            .calls([.init(name: "done", input: #"{"message":"Both done."}"#, own: true)])
+        ]
+        let desk = FakeDesk()
+        _ = try await run(on: desk)
+        XCTAssertEqual(desk.did, [.key("1"), .click(.point(CGPoint(x: 427, y: 463)), button: .left, count: 1)])
+        XCTAssertFalse(desk.replies.contains { $0.contains("invoke") })
+        // Kept as steps taken, not as words Claude would copy.
+        let kept = content(StubClaude.bodies[1], 1)
+        XCTAssertEqual(kept.map { $0["type"] as? String }, ["tool_use", "tool_use"])
+        XCTAssertEqual(kept.map { $0["toolset_name"] as? String }, ["computer", "computer"])
+        XCTAssertEqual(content(StubClaude.bodies[1], 2).filter { $0["type"] as? String == "tool_result" }.count, 2)
+    }
+
+    func testAWrittenOutStepIsNeverTheAnswer() async throws {
+        StubClaude.replies = [
+            .text("<invoke name=\"expect\">\n<parameter name=\"what\">A results page</parameter>\n<parameter name=\"within\">1</parameter>\n</invoke>"),
+            .calls([.init(name: "done", input: "{}", own: true)])
+        ]
+        let desk = FakeDesk()
+        _ = try await run(on: desk)
+        XCTAssertFalse(desk.replies.contains { $0.contains("invoke") })
+        XCTAssertGreaterThanOrEqual(StubClaude.bodies.count, 2, "the step was taken, and Claude asked again")
+    }
+
+    func testAnEmptyReplyIsAskedAgainNotTakenAsTheEnd() async throws {
+        StubClaude.replies = [.text(""), .calls([.init(name: "done", input: #"{"message":"All done."}"#, own: true)])]
+        let desk = FakeDesk()
+        _ = try await run(on: desk)
+        XCTAssertEqual(StubClaude.bodies.count, 2, "asked again")
+        XCTAssertTrue(desk.replies.contains("All done."))
+        let again = String(decoding: try JSONSerialization.data(withJSONObject: StubClaude.bodies[1]), as: UTF8.self)
+        XCTAssertTrue(again.contains("no steps in it and no words"))
+    }
+
+    func testReadsStepsWrittenOutInAnyForm() throws {
+        XCTAssertNil(PilotClaudeBrain.writtenCalls(in: "All done, the file is saved."))
+        let text = """
+        Now the next one.
+        <function_calls>
+        <invoke name="wait"><parameter name="duration">3</parameter></invoke>
+        <antml:invoke name="right_click">
+        <antml:parameter name="coordinate">[10, 20]</antml:parameter>
+        </antml:invoke>
+        <invoke name="look" />
+        </function_calls>
+        """
+        let read = try XCTUnwrap(PilotClaudeBrain.writtenCalls(in: text))
+        XCTAssertEqual(read.rest, "Now the next one.")
+        XCTAssertEqual(read.calls.map(\.name), ["wait", "right_click", "look"])
+        XCTAssertEqual(read.calls.map(\.toolset), ["computer", "computer", nil])
+        XCTAssertEqual(try PilotClaudeAction.read(read.calls[0]).get(), .run(.wait(milliseconds: 3000), modifiers: []))
+        XCTAssertEqual(try PilotClaudeAction.read(read.calls[1]).get(), .run(.click(.point(CGPoint(x: 10, y: 20)), button: .right, count: 1), modifiers: []))
+        // Cut off before its end, a step is still read.
+        let cut = try XCTUnwrap(PilotClaudeBrain.writtenCalls(in: "<invoke name=\"remember\">\n<parameter name=\"text\">Row 12 of 40"))
+        XCTAssertEqual(cut.calls.map(\.name), ["remember"])
+        XCTAssertEqual(try PilotClaudeAction.read(cut.calls[0]).get(), .remember("Row 12 of 40"))
+        XCTAssertEqual(cut.rest, "")
+    }
+
     func testAnswersQuestionsAndAsks() async throws {
         StubClaude.replies = [.calls([.init(name: "done", input: #"{"message":"Three unread."}"#, own: true)])]
         var desk = FakeDesk()
