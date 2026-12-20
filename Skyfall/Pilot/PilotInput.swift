@@ -38,8 +38,8 @@ final class PilotInput {
         return AXIsProcessTrustedWithOptions(options)
     }
 
-    /// Pilot glides its own on-screen cursor and the user's pointer is hidden from the start of a
-    /// job to its end. macOS has only one pointer, and menus, web pages and drags all follow it,
+    /// Pilot glides its own on-screen cursor and the user's pointer is hidden from its first step on
+    /// screen in a job to the job's end. macOS has only one pointer, and menus, web pages and drags all follow it,
     /// so Pilot keeps it wherever it is working and puts it back where the user left it.
     private var virtualLocation: CGPoint?
     /// Where the user left their pointer, for as long as it's hidden.

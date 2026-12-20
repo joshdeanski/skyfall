@@ -52,7 +52,8 @@ Get `Skyfall-<version>.dmg` from the [latest release](https://github.com/joshdea
 open it and drag Skyfall into Applications. It's signed and notarized by Apple, so it opens without a
 warning. Open it, paste your Anthropic key (or choose Claude Code sign-in) in the Settings window that
 appears, and allow the permissions below when macOS asks. Check for Updates in the menu bar looks for a newer
-release here. Or build it yourself:
+release here and installs it for you: it checks the new copy is signed by the same developer and notarized
+by Apple, replaces this one and reopens, keeping your settings and permissions. Or build it yourself:
 
 ## Build and run
 
@@ -86,7 +87,7 @@ them).
 - **TypeSafe**, if you add a key, gets a picture of your front window, what you said and your app names each
   time you ask for something.
 - **ElevenLabs** or **OpenRouter**, if you chose one for the voice, gets the text of each reply that's read out.
-- **GitHub** gets a request for the latest release when you choose Check for Updates.
+- **GitHub** gets a request for the latest release when you choose Check for Updates, and the download if you update.
 - Nothing else leaves your Mac. Speech is turned into words on your Mac. Keys are kept in your Keychain.
 - Nothing you say or see is logged. The only thing Skyfall writes down is short notes on how apps work, kept
   on your Mac; see or forget them in Settings → Look.

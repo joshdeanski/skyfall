@@ -147,6 +147,8 @@ final class PilotController {
     @ObservationIgnored private var hasTyped = false
     /// Pilot's own cursor, on its way to where a click is probably going to be.
     @ObservationIgnored private var aiming: Task<Void, Never>?
+    /// Skyfall has taken the mouse in this job: from then on, moving it means stop.
+    @ObservationIgnored private var tookMouse = false
     /// Tab moved the keyboard, in an app that doesn't tell where to.
     @ObservationIgnored private var isBlind = false
     /// When Esc ended a dictation.
@@ -1283,11 +1285,12 @@ final class PilotController {
         }
     }
 
+    /// The mouse stays the user's until Skyfall does something on screen: `takeMouse()`. A pointer
+    /// still hidden from the job just before stays hidden until they move it.
     private func beginActiveSession() async {
         pointerReturn?.cancel()
         pointerReturn = nil
-        if overlay.cursor == nil { input.resetCursor() }
-        input.hidePointer()
+        tookMouse = false
         overlay.isActive = true
         takeover.stop()
         takeover.start()
@@ -1360,6 +1363,22 @@ final class PilotController {
         }
     }
 
+    /// Skyfall's cursor takes the place of the user's pointer, for something done on screen. Taken
+    /// from the start of each job, the pointer was gone while Claude only thought or answered in
+    /// words, from the moment the user had spoken (20 December 2026).
+    private func takeMouse() {
+        tookMouse = true
+        if overlay.cursor == nil { input.resetCursor() }
+        input.hidePointer()
+    }
+
+    /// The user's pointer back during a job, before Skyfall has done anything on screen.
+    private func givePointerBack() {
+        guard input.pointerLeftAt != nil else { return }
+        input.returnPointer()
+        overlay.cursor = nil
+    }
+
     private func returnPointerNow() {
         pointerReturn?.cancel()
         pointerReturn = nil
@@ -1402,7 +1421,11 @@ final class PilotController {
             guard isRunning || phase == .confirming else { return }
             // Before it has done anything, it only thinks or talks, and the mouse is still theirs: moving
             // it stopped "can you hear me?" before the answer came (19 December 2026).
-            guard !runActions.isEmpty || phase == .acting || phase == .confirming else { return }
+            // Nor until it takes the mouse: drawing over the screen, or after the user's own turn, it's theirs.
+            guard !runActions.isEmpty || tookMouse || phase == .confirming else {
+                givePointerBack()
+                return
+            }
             stop(reason: "You took over", cause: "you moving the mouse")
             sessionLog?.write("User moved the mouse: stopped.")
         case .escape:
@@ -2549,7 +2572,7 @@ extension PilotController: PilotDesk {
 
     func aim(at point: CGPoint) {
         guard isRunning, aiming == nil else { return }
-        if overlay.cursor == nil { input.resetCursor() }
+        takeMouse()
         aiming = Task { [weak self] in try? await self?.input.move(to: point) }
     }
 
@@ -2696,7 +2719,7 @@ extension PilotController: PilotDesk {
                 await finishReading()
                 phase = .acting
                 overlay.isThinking = false
-                if overlay.cursor == nil { input.resetCursor() }
+                takeMouse()
                 // Keys and clicks must reach the user's app, never Pilot's own windows.
                 if !showsTextField { releaseKeyboard() }
                 capsuleWindow?.ignoresMouseEvents = true
@@ -2839,11 +2862,12 @@ extension PilotController: PilotDesk {
         return result
     }
 
-    /// Gets ready to do something the user can watch, outside the executor.
-    private func beginShowing() async {
+    /// Gets ready to do something the user can watch, outside the executor. Drawing over the screen
+    /// needs no mouse, so it leaves the user theirs.
+    private func beginShowing(takesMouse: Bool = true) async {
         phase = .acting
         overlay.isThinking = false
-        if overlay.cursor == nil { input.resetCursor() }
+        if takesMouse { takeMouse() }
         if !showsTextField { releaseKeyboard() }
         await settleAfterPreviousAction()
     }
@@ -3296,7 +3320,7 @@ extension PilotController: PilotPresenting {
     private func draw(_ mark: PilotAnnotation, frame: PilotEncodedFrame, command: PilotCommand) async -> PilotCommandResult {
         let started = Date()
         func result(_ ok: Bool, _ detail: String) -> PilotCommandResult { .init(command: command, succeeded: ok, detail: detail, milliseconds: Int(Date().timeIntervalSince(started) * 1000)) }
-        await beginShowing()
+        await beginShowing(takesMouse: false)
         let replacing = mark.replaces.flatMap { number in overlay.drawings.contains { $0.number == number } ? number : nil }
         if !overlay.drawings.contains(where: { $0.number > 0 }), pendingDrawings.isEmpty { nextDrawingNumber = 1 }
         let number = replacing ?? nextDrawingNumber

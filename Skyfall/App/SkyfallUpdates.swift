@@ -45,7 +45,7 @@ enum SkyfallUpdates {
         return release
     }
 
-    static func parse(_ data: Data) -> Release? {
+    nonisolated static func parse(_ data: Data) -> Release? {
         guard let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
               let tag = json["tag_name"] as? String,
               let page = (json["html_url"] as? String).flatMap(URL.init(string:)) else { return nil }
@@ -55,14 +55,14 @@ enum SkyfallUpdates {
     }
 
     /// "v1.2.0" → "1.2.0".
-    static func version(from tag: String) -> String {
+    nonisolated static func version(from tag: String) -> String {
         var text = tag.trimmingCharacters(in: .whitespaces)
         if text.lowercased().hasPrefix("v") { text.removeFirst() }
         return text
     }
 
     /// Whether `version` is newer than `current`, number by number ("0.10.0" is newer than "0.9.1").
-    static func isNewer(_ version: String, than current: String) -> Bool {
+    nonisolated static func isNewer(_ version: String, than current: String) -> Bool {
         func numbers(_ text: String) -> [Int] {
             text.split(separator: ".").map { Int($0.prefix { $0.isNumber }) ?? 0 }
         }
@@ -80,13 +80,17 @@ enum SkyfallUpdates {
             alert("Skyfall is up to date", "You have Skyfall \(current), the newest version.", buttons: ["OK"]) { _ in }
             return
         }
-        alert("Skyfall \(release.version) is available", "You have \(current). Download the new disk image, open it, and drag Skyfall into Applications to replace this one.",
-              buttons: ["Download", "Later"]) {
-            if $0 == 0 { NSWorkspace.shared.open(release.download ?? release.page) }
+        alert("Skyfall \(release.version) is available", "You have \(current). Skyfall downloads the new version, checks it's signed by its developer and notarized by Apple, puts it in place of this one and opens again.",
+              buttons: ["Update", "What's New", "Later"]) {
+            switch $0 {
+            case 0: SkyfallUpdater.update(to: release)
+            case 1: NSWorkspace.shared.open(release.page)
+            default: break
+            }
         }
     }
 
-    private static func alert(_ title: String, _ text: String, buttons: [String], then: (Int) -> Void) {
+    static func alert(_ title: String, _ text: String, buttons: [String], then: (Int) -> Void) {
         let alert = NSAlert()
         alert.messageText = title
         alert.informativeText = text

@@ -132,7 +132,7 @@ Smaller models don't always keep to their instructions, so what matters is enfor
   stops the reading, and Skyfall's own words coming back through the microphone are ignored.
 - **The glow** round the screen while it works is drawn once in a window of its own and left out of what
   Skyfall and Claude see (`PilotGlow`).
-- **Its own pointer**, and your pointer is hidden while it works (`PilotInput`, `PilotOverlay`).
+- **Its own pointer**, and your pointer is hidden from its first click or key to the end of the job. While it only thinks, answers in words or draws, the mouse stays yours (`PilotInput`, `PilotOverlay`).
 - **Drawings** (`PilotMarks`, `PilotOverlay`): rings, boxes, arrows, lines, labels, notes, ticked lists, and
   callouts (a label outside the window with an arrow to the thing), in a few colours. Things are named, and Jev
   finds them (`PilotJev.locate`) while the rest of Claude's reply goes on, so a dozen are found at once; the app's
