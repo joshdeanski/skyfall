@@ -128,7 +128,9 @@ Smaller models don't always keep to their instructions, so what matters is enfor
 - **The pill** (`PilotCapsuleView`) at the top: Listening, Working, Waiting, Standby. Moving the mouse stops
   Skyfall once it has started doing things (not while it only thinks or talks); Esc twice too.
 - **Replies** show above the pill for as long as they take to read (4–10 s), cut to two sentences. They can be
-  read out in the Mac's voice or an ElevenLabs or OpenRouter voice (`SpeechSpeaker`, `TTSService`); talking
+  read out in the Mac's voice or an ElevenLabs or OpenRouter voice (`SpeechSpeaker`, `TTSService`).
+  OpenRouter's realtime models come over a WebSocket and are played as they arrive (`OpenRouterRealtime`,
+  `SpeechStreamPlayer`); the conversational ones are told to read the reply word for word. Talking
   stops the reading, and Skyfall's own words coming back through the microphone are ignored.
 - **The glow** round the screen while it works is drawn once in a window of its own and left out of what
   Skyfall and Claude see (`PilotGlow`).

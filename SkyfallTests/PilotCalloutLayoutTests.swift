@@ -62,6 +62,25 @@ final class PilotCalloutLayoutTests: XCTestCase {
         try check(scene.items.indices.map { all[$0]! }, in: scene, insideLimit: 520)
     }
 
+    /// Something in no window, such as a menu bar item, is laid out as its own window, however small (a crash
+    /// on 24 December 2026). Every size and place, one at a time and several together.
+    func testTinyThingsInNoWindowAreLaidOut() {
+        let room = CGRect(x: 0, y: 33, width: 2160, height: 1227)
+        for size in [CGSize(width: 0, height: 0), CGSize(width: 1, height: 1), CGSize(width: 12, height: 12), CGSize(width: 15.9, height: 300), CGSize(width: 300, height: 10), CGSize(width: 16, height: 16)] {
+            for origin in [CGPoint(x: 1900, y: 5), CGPoint(x: 1000, y: 600), CGPoint(x: 2150, y: 1240), CGPoint(x: 0, y: 40)] {
+                let thing = CGRect(origin: origin, size: size)
+                for count in 1...3 {
+                    let items = (0..<count).map { PilotCalloutLayout.Item(text: "Thing \($0)", thing: thing) }
+                    let placed = PilotCalloutLayout.arrange(items, in: .init(window: thing, room: room))
+                    XCTAssertEqual(placed.count, count)
+                    // Beside the thing, which is the way that crashed.
+                    if origin.x == 1000 { XCTAssertTrue(placed.contains { $0.side != .inside }) }
+                    XCTAssertTrue(placed.allSatisfy { $0.card.width > 0 && $0.card.minX.isFinite && $0.card.minY.isFinite && !$0.leader.pieces.isEmpty })
+                }
+            }
+        }
+    }
+
     func testSpreadKeepsOrderAndStaysAsNearAsItCan() throws {
         // Three things close together: their cards spread about their middle, in order.
         let starts = try XCTUnwrap(PilotCalloutLayout.spread([100, 105, 110], lengths: [40, 40, 40], gap: 10, from: 0, to: 1000))

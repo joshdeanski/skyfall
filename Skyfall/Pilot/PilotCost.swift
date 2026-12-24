@@ -34,8 +34,8 @@ struct PilotPrice: Equatable, Sendable {
     static func of(_ model: String, prompt: Int, on date: Date) -> PilotPrice? {
         switch model {
         case "claude-fable-5-2": .init(input: 8, written: 10, read: 0.20, output: 40)
-        case "claude-opus-5-5": .init(input: 4, written: 5, read: 0.20, output: 20)
-        case "claude-sonnet-5-5": .init(input: 2, written: 2.50, read: 0.10, output: 10)
+        case "claude-opus-5-5", "claude-opus-5-6": .init(input: 4, written: 5, read: 0.20, output: 20)
+        case "claude-sonnet-5-5", "claude-sonnet-5-6": .init(input: 2, written: 2.50, read: 0.10, output: 10)
         // Each request is priced by its own length.
         case "claude-haiku-5-5": prompt > 100_000 ? .init(input: 0.50, written: 0.625, read: 0.05, output: 2.50) : .init(input: 0.10, written: 0.125, read: 0.01, output: 0.50)
         case "jev-1.16.0": .init(input: date < jevFullPriceFrom ? 0.021 : 0.042, written: 0, read: 0, output: 0)

@@ -583,8 +583,8 @@ enum PilotCalloutLayout {
         case .below, .inside: window.maxY
         }
         func point(across: CGFloat, along: CGFloat) -> CGPoint { vertical ? CGPoint(x: across, y: along) : CGPoint(x: along, y: across) }
-        let cardSpan = vertical ? (card.minY + 10)...(card.maxY - 10) : (card.minX + 14)...(card.maxX - 14)
-        let windowSpan = vertical ? (window.minY + 8)...(window.maxY - 8) : (window.minX + 8)...(window.maxX - 8)
+        let cardSpan = vertical ? span(card.minY, card.maxY, inset: 10) : span(card.minX, card.maxX, inset: 14)
+        let windowSpan = vertical ? span(window.minY, window.maxY, inset: 8) : span(window.minX, window.maxX, inset: 8)
         let thingMiddle = vertical ? thing.midY : thing.midX
         // Where it leaves the card, and where it comes in at the window's edge.
         var pairs: [(out: CGFloat, in: CGFloat)] = []
@@ -629,7 +629,7 @@ enum PilotCalloutLayout {
         ]
         let (way, _) = gaps.max { $0.1 < $1.1 }!
         let vertical = way.dx == 0
-        let start: CGPoint, out = vertical ? clamp(thing.midX, (card.minX + 14)...(card.maxX - 14)) : clamp(thing.midY, (card.minY + 10)...(card.maxY - 10))
+        let start: CGPoint, out = vertical ? clamp(thing.midX, span(card.minX, card.maxX, inset: 14)) : clamp(thing.midY, span(card.minY, card.maxY, inset: 10))
         if vertical {
             start = CGPoint(x: out, y: way.dy > 0 ? card.maxY - 2 : card.minY + 2)
         } else {
@@ -759,8 +759,16 @@ enum PilotCalloutLayout {
 
     // MARK: Geometry
 
+    /// From `low` to `high` less `inset` at each end, or just the middle when there isn't that much. Something
+    /// that's in no window (a menu bar item, the Dock) counts as its own, and can be smaller than the insets:
+    /// a range from high to low crashed Skyfall (24 December 2026).
+    static func span(_ low: CGFloat, _ high: CGFloat, inset: CGFloat) -> ClosedRange<CGFloat> {
+        let middle = (low + high) / 2
+        return high - low > inset * 2 ? (low + inset)...(high - inset) : middle...middle
+    }
+
     static func clamp(_ value: CGFloat, _ range: ClosedRange<CGFloat>) -> CGFloat {
-        range.lowerBound > range.upperBound ? (range.lowerBound + range.upperBound) / 2 : min(max(value, range.lowerBound), range.upperBound)
+        min(max(value, range.lowerBound), range.upperBound)
     }
 
     static func bounds(of points: [CGPoint]) -> CGRect {

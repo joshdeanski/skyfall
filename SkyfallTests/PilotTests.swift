@@ -697,6 +697,10 @@ final class PilotEngineTests: XCTestCase {
         XCTAssertEqual((AnthropicThinking.off.fields(for: "claude-sonnet-5-5")["thinking"] as? [String: String])?["type"], "between_tools")
         XCTAssertEqual((AnthropicThinking.off.fields(for: "claude-haiku-5-5")["thinking"] as? [String: String])?["type"], "disabled")
         XCTAssertNil(AnthropicThinking.off.fields(for: "claude-opus-5-5")["thinking"])
+        for model in ["claude-sonnet-5-6", "claude-opus-5-6"] {
+            XCTAssertNil(AnthropicThinking.off.fields(for: model)["thinking"])
+            XCTAssertEqual((AnthropicThinking.off.fields(for: model)["output_config"] as? [String: String])?["effort"], "low")
+        }
         XCTAssertEqual((AnthropicThinking.off.fields(for: "claude-opus-5-5")["output_config"] as? [String: String])?["effort"], "low")
         let low = AnthropicThinking.adaptive(effort: "low").fields(for: "claude-haiku-5-5")
         XCTAssertEqual((low["thinking"] as? [String: String])?["type"], "adaptive")

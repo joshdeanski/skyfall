@@ -71,6 +71,8 @@ struct OpenRouterTTSModel: Identifiable, Hashable, Sendable {
     let speedMax: Double
     let supportsInstructions: Bool
     let description: String
+    /// Set for a realtime model, which is spoken to over a WebSocket instead of `/audio/speech`.
+    var realtime: OpenRouterRealtime.Schema? = nil
 
     var shortName: String {
         if let range = name.range(of: ": ") {
@@ -94,6 +96,10 @@ struct OpenRouterTTSModel: Identifiable, Hashable, Sendable {
         if formats.contains("mp3") { return "mp3" }
         if formats.contains("wav") { return "wav" }
         return "pcm"
+    }
+
+    var summary: String {
+        "\(vendorName) · \(realtime == nil ? "" : "Realtime · ")\(voiceSummary)"
     }
 
     var voiceSummary: String {
@@ -480,7 +486,7 @@ enum TTSService {
     // MARK: - Transport & errors
 
     /// Sends `request` on a session of its own, with no cache, and lets the session go once it's answered.
-    private static func load(_ request: URLRequest, timeout: TimeInterval) async throws -> (Data, HTTPURLResponse) {
+    static func load(_ request: URLRequest, timeout: TimeInterval) async throws -> (Data, HTTPURLResponse) {
         let configuration = URLSessionConfiguration.ephemeral
         configuration.timeoutIntervalForRequest = timeout
         configuration.timeoutIntervalForResource = timeout * 1.5

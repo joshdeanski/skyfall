@@ -21,6 +21,7 @@ final class SpeechSpeaker: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlayerD
     @ObservationIgnored private var synthesizer: AVSpeechSynthesizer?
     @ObservationIgnored private var currentUtterance: AVSpeechUtterance?
     @ObservationIgnored private var audioPlayer: AVAudioPlayer?
+    @ObservationIgnored private var streamPlayer: SpeechStreamPlayer?
     @ObservationIgnored private var synthesisTask: Task<Void, Never>?
     @ObservationIgnored private var onFinish: (@MainActor (String?) -> Void)?
     @ObservationIgnored private var generation = 0
@@ -54,6 +55,9 @@ final class SpeechSpeaker: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlayerD
         guard settings.provider != .system else { return speakWithMac(trimmed, settings: settings) }
 
         let rate = settings.provider == .openRouter ? min(max(settings.openRouterPlaybackRate, 0.5), 2.0) : 1.0
+        if let schema = settings.realtime {
+            return speakRealtime(trimmed, settings: settings, schema: schema, rate: rate, key: keys.openRouter, onFallback: onFallback)
+        }
         synthesisTask = Task { [weak self] in
             do {
                 let audio = try await TTSService.synthesize(
@@ -87,6 +91,8 @@ final class SpeechSpeaker: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlayerD
         audioPlayer?.delegate = nil
         audioPlayer?.stop()
         audioPlayer = nil
+        streamPlayer?.stop()
+        streamPlayer = nil
         if let synthesizer, synthesizer.isSpeaking || synthesizer.isPaused {
             synthesizer.stopSpeaking(at: .immediate)
         }
@@ -153,12 +159,48 @@ final class SpeechSpeaker: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlayerD
         }
     }
 
+    // MARK: - A realtime model
+
+    /// Plays the reply as its sound comes in. The Mac's own voice takes over only if nothing has been
+    /// heard yet; after that it would say the start twice.
+    private func speakRealtime(
+        _ text: String, settings: SpeechSettings, schema: OpenRouterRealtime.Schema, rate: Double, key: String,
+        onFallback: @escaping @MainActor (String) -> Void
+    ) {
+        let token = generation
+        synthesisTask = Task { [weak self] in
+            do {
+                for try await sound in try OpenRouterRealtime.speak(text, settings: settings, schema: schema, apiKey: key) {
+                    guard let self, self.generation == token else { return }
+                    if self.streamPlayer == nil {
+                        self.streamPlayer = try SpeechStreamPlayer(sampleRate: OpenRouterRealtime.sampleRate, rate: rate) { [weak self] error in
+                            guard let self, self.generation == token else { return }
+                            self.finish(error: error)
+                        }
+                    }
+                    self.streamPlayer?.add(sound)
+                }
+                guard let self, self.generation == token else { return }
+                self.synthesisTask = nil
+                self.streamPlayer?.complete()
+            } catch {
+                guard let self, self.generation == token, !(error is CancellationError) else { return }
+                self.synthesisTask = nil
+                if self.streamPlayer != nil { return self.finish(error: "The audio stopped part way through.") }
+                onFallback(TTSService.friendlyMessage(for: error, provider: settings.provider))
+                self.speakWithMac(text, settings: settings)
+            }
+        }
+    }
+
     private func finish(error: String?) {
         let callback = onFinish
         onFinish = nil
         currentUtterance = nil
         audioPlayer?.delegate = nil
         audioPlayer = nil
+        streamPlayer?.stop()
+        streamPlayer = nil
         synthesizer?.delegate = nil
         synthesizer = nil
         synthesisTask = nil

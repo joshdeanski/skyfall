@@ -54,6 +54,13 @@ struct SpeechSettings: Codable, Equatable, Sendable {
     /// The speed played back at, for an OpenRouter model that doesn't take a speed itself.
     var openRouterPlaybackRate = 1.0
     var openRouterTTSInstructions = ""
+    /// The events the chosen OpenRouter model speaks when it's a realtime one (`OpenRouterRealtime.Schema`).
+    /// Empty for an ordinary text-to-speech model.
+    var openRouterRealtimeSchema = ""
+
+    var realtime: OpenRouterRealtime.Schema? {
+        provider == .openRouter ? OpenRouterRealtime.Schema(rawValue: openRouterRealtimeSchema) : nil
+    }
 
     init() {}
 
@@ -79,5 +86,6 @@ struct SpeechSettings: Codable, Equatable, Sendable {
         openRouterTTSSpeed = (try? c.decode(Double.self, forKey: .openRouterTTSSpeed)) ?? d.openRouterTTSSpeed
         openRouterPlaybackRate = (try? c.decode(Double.self, forKey: .openRouterPlaybackRate)) ?? d.openRouterPlaybackRate
         openRouterTTSInstructions = (try? c.decode(String.self, forKey: .openRouterTTSInstructions)) ?? d.openRouterTTSInstructions
+        openRouterRealtimeSchema = (try? c.decode(String.self, forKey: .openRouterRealtimeSchema)) ?? d.openRouterRealtimeSchema
     }
 }

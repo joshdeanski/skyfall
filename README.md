@@ -26,8 +26,8 @@ Skyfall lives in the menu bar. Press **⌃⌥Space** to open it; you can change 
 - **Keep going:** "switch between these two every 15 seconds until I say stop", "play until the game's over".
 - **Learn your apps:** when something in an app takes it more than one try, it keeps a line on what worked
   and is told it next time. The notes stay on your Mac; see or forget them in Settings → Look.
-- **Read its replies out** in the Mac's voice, an ElevenLabs voice or an OpenRouter one. Start talking and it
-  stops.
+- **Read its replies out** in the Mac's voice, an ElevenLabs voice or an OpenRouter one, realtime models
+  included. Start talking and it stops.
 - **Type what you say** into the text box you're in, and edit it by voice ("make that a list"). Off by
   default: turn on "Type what I say into the text box I'm in" in Settings → Listening & Behaviour.
 - **Get out of the way:** a small pill at the top of the screen, its own pointer, and nothing else.
@@ -37,7 +37,7 @@ Skyfall lives in the menu bar. Press **⌃⌥Space** to open it; you can change 
 - A Mac with **macOS 26** or later (Apple silicon recommended).
 - An **Anthropic API key** ([console.anthropic.com](https://console.anthropic.com)), or **Claude Code** signed
   in to your Claude account (choose "Claude Code sign-in" in Settings, and Skyfall runs `claude` on your plan's
-  limits). Haiku 5.5, Sonnet 5.5 and Opus 5.5 can be chosen.
+  limits). Haiku 5.5, Sonnet 5.5 and 5.6, and Opus 5.5 and 5.6 can be chosen.
 - Optional: a **TypeSafe API key** ([typesafe.ai](https://typesafe.ai)) for Jev, a quick model that does
   simple things itself (a click, a scroll, opening an app, pointing something out), finds things on screen by
   name and checks the work. Skyfall is much quicker with it, and some features need it.

@@ -16,6 +16,7 @@ struct VoiceSettingsView: View {
     @State private var openRouterModels: [OpenRouterTTSModel] = []
     @State private var isLoadingOpenRouterModels = false
     @State private var openRouterModelsError: String?
+    @State private var openRouterRealtimeError: String?
     @State private var openRouterLoadedFor = ""
     @State private var macVoices: [ChoiceItem] = []
     @State private var isTesting = false
@@ -95,7 +96,7 @@ struct VoiceSettingsView: View {
         case .elevenLabs:
             "Natural voices from your ElevenLabs account. Save an API key, then choose a voice from your library. The reply's text is sent to api.elevenlabs.io."
         case .openRouter:
-            "Text-to-speech models through OpenRouter, billed to your OpenRouter account. Save an API key, pick a model, then one of its voices. The reply's text is sent to openrouter.ai."
+            "Text-to-speech and realtime models through OpenRouter, billed to your OpenRouter account. Save an API key, pick a model, then one of its voices. The reply's text is sent to openrouter.ai."
         case .system:
             "The voice built into macOS. Nothing leaves this Mac."
         }
@@ -288,17 +289,18 @@ struct VoiceSettingsView: View {
     private var selectedOpenRouterModel: OpenRouterTTSModel? {
         let id = speech.openRouterTTSModel
         if let match = openRouterModels.first(where: { $0.id == id }) { return match }
+        if speech.realtime != nil, openRouterRealtimeError != nil { return nil }
         return id.isEmpty && openRouterModels.isEmpty ? nil : openRouterModels.first
     }
 
     private var openRouterModelChoices: [ChoiceItem] {
         var items = openRouterModels.map { model in
-            ChoiceItem(id: model.id, title: model.shortName, subtitle: "\(model.vendorName) · \(model.voiceSummary)", symbol: "waveform.badge.mic")
+            ChoiceItem(id: model.id, title: model.shortName, subtitle: model.summary, symbol: "waveform.badge.mic")
         }
         let current = speech.openRouterTTSModel
         if !current.isEmpty, !items.contains(where: { $0.id == current }) {
             let savedName = speech.openRouterTTSModelName.trimmingCharacters(in: .whitespacesAndNewlines)
-            items.insert(ChoiceItem(id: current, title: savedName.isEmpty ? "Saved OpenRouter model" : savedName, subtitle: "Saved text-to-speech model", symbol: "arrow.triangle.branch"), at: 0)
+            items.insert(ChoiceItem(id: current, title: savedName.isEmpty ? "Saved OpenRouter model" : savedName, subtitle: "Saved model", symbol: "arrow.triangle.branch"), at: 0)
         }
         return items
     }
@@ -344,11 +346,11 @@ struct VoiceSettingsView: View {
                         SearchableSelectField(
                             items: openRouterModelChoices,
                             selectedID: speech.openRouterTTSModel.isEmpty ? nil : speech.openRouterTTSModel,
-                            placeholder: isLoadingOpenRouterModels ? "Loading TTS models…" : (openRouterModels.isEmpty ? "No TTS models loaded" : "Choose a model"),
-                            searchPlaceholder: "Search OpenRouter TTS models",
+                            placeholder: isLoadingOpenRouterModels ? "Loading models…" : (openRouterModels.isEmpty ? "No models loaded" : "Choose a model"),
+                            searchPlaceholder: "Search models, or “realtime”",
                             isLoading: isLoadingOpenRouterModels,
                             isDisabled: openRouterModelChoices.isEmpty && !isLoadingOpenRouterModels,
-                            emptyMessage: openRouterModels.isEmpty ? "Refresh to load TTS models" : "No text-to-speech models found",
+                            emptyMessage: openRouterModels.isEmpty ? "Refresh to load the models" : "No models found",
                             popoverWidth: 350
                         ) { item in
                             if let selected = openRouterModels.first(where: { $0.id == item.id }) {
@@ -364,8 +366,8 @@ struct VoiceSettingsView: View {
                         }
                         .buttonStyle(.borderless)
                         .disabled(isLoadingOpenRouterModels)
-                        .help("Refresh OpenRouter TTS models")
-                        .accessibilityLabel("Refresh OpenRouter TTS models")
+                        .help("Refresh OpenRouter models")
+                        .accessibilityLabel("Refresh OpenRouter models")
                     }
                 }
 
@@ -375,6 +377,10 @@ struct VoiceSettingsView: View {
                     Text(isLoadingOpenRouterModels ? "Loading…" : "Refresh to load the models.")
                         .font(.callout)
                         .foregroundStyle(.secondary)
+                }
+
+                if let openRouterRealtimeError {
+                    problem(openRouterRealtimeError) { Task { await loadOpenRouterTTSModels(force: true) } }
                 }
 
                 if let model {
@@ -421,8 +427,8 @@ struct VoiceSettingsView: View {
             Text("OpenRouter")
         } footer: {
             Text(store.hasOpenRouterKey && !openRouterModels.isEmpty
-                 ? "\(openRouterModels.count) text-to-speech models available. Audio comes from OpenRouter's /api/v1/audio/speech and is billed to your OpenRouter account."
-                 : "Audio comes from OpenRouter's /api/v1/audio/speech and is billed to your OpenRouter account.")
+                 ? "\(openRouterModels.count) models available, \(openRouterModels.count { $0.realtime != nil }) of them realtime, which are heard while they're still being made. Audio is billed to your OpenRouter account."
+                 : "Audio is billed to your OpenRouter account.")
         }
 
         if store.hasOpenRouterKey, let model {
@@ -475,8 +481,16 @@ struct VoiceSettingsView: View {
         defer { isLoadingOpenRouterModels = false }
 
         do {
-            let models = try await TTSService.fetchOpenRouterTTSModels(apiKey: key, cacheMaxAge: force ? 0 : 12 * 60 * 60)
-            openRouterModels = models
+            async let realtime = OpenRouterRealtime.fetchModels(apiKey: key)
+            let speech = try await TTSService.fetchOpenRouterTTSModels(apiKey: key, cacheMaxAge: force ? 0 : 12 * 60 * 60)
+            // The realtime ones are in alpha and not open to every key; the rest work without them.
+            openRouterRealtimeError = nil
+            do {
+                openRouterModels = try await speech + realtime
+            } catch {
+                openRouterModels = speech
+                openRouterRealtimeError = "The realtime models couldn't be loaded. \(TTSService.friendlyMessage(for: error, provider: .openRouter))"
+            }
             openRouterLoadedFor = key
             ensureOpenRouterSelection()
         } catch {
@@ -488,6 +502,8 @@ struct VoiceSettingsView: View {
     private func ensureOpenRouterSelection() {
         guard !openRouterModels.isEmpty else { return }
         let settings = speech
+        // A saved realtime model is kept when only the realtime list couldn't be loaded.
+        if settings.realtime != nil, openRouterRealtimeError != nil { return }
         let model = openRouterModels.first(where: { $0.id == settings.openRouterTTSModel }) ?? openRouterModels[0]
         var voice = settings.openRouterTTSVoice
         if model.voices.isEmpty {
@@ -505,6 +521,7 @@ struct VoiceSettingsView: View {
         var next = settings
         next.openRouterTTSModel = model.id
         next.openRouterTTSModelName = model.shortName
+        next.openRouterRealtimeSchema = model.realtime?.rawValue ?? ""
         next.openRouterTTSVoice = voice
         next.openRouterTTSVoiceName = voiceName
         next.openRouterTTSFormat = format
@@ -521,6 +538,7 @@ struct VoiceSettingsView: View {
             let desiredSpeed = $0.openRouterTTSSpeed != 1.0 ? $0.openRouterTTSSpeed : $0.openRouterPlaybackRate
             $0.openRouterTTSModel = model.id
             $0.openRouterTTSModelName = model.shortName
+            $0.openRouterRealtimeSchema = model.realtime?.rawValue ?? ""
             $0.openRouterTTSVoice = voice
             $0.openRouterTTSVoiceName = voiceName
             $0.openRouterTTSFormat = model.preferredFormat

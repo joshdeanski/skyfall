@@ -64,15 +64,15 @@ enum AnthropicThinking: Equatable, Sendable {
     case adaptive(effort: String)
 
     /// The request fields for `model`, following each current model's rules: Sonnet 5.5 turns
-    /// thinking off with `between_tools`, Opus 5.5 / Fable can't turn it off (lowest effort
-    /// instead), and Haiku 5.5 and older accept `disabled`.
+    /// thinking off with `between_tools`, Sonnet 5.6, Opus 5.5 and 5.6 and Fable can't turn it off
+    /// (lowest effort instead), and Haiku 5.5 and older accept `disabled`.
     func fields(for model: String) -> [String: Any] {
         let id = model.lowercased()
         let adaptiveCapable = id.contains("-5") || id.contains("4-6") || id.contains("4-7") || id.contains("4-8")
         switch self {
         case .off:
             if id.contains("sonnet-5-5") { return ["thinking": ["type": "between_tools"]] }
-            if id.contains("opus-5-5") || id.contains("fable") || id.contains("mythos") {
+            if id.contains("sonnet-5-6") || id.contains("opus-5-5") || id.contains("opus-5-6") || id.contains("fable") || id.contains("mythos") {
                 return ["output_config": ["effort": "low"]]
             }
             return ["thinking": ["type": "disabled"]]
@@ -333,7 +333,8 @@ enum RequestBuilder {
 
         var body: [String: Any] = [
             "model": modelID,
-            "max_tokens": 8192,
+            // Sonnet and Opus 5.6 always think a little, and that counts towards it.
+            "max_tokens": modelID.contains("-5-6") ? 24_000 : 8192,
             "messages": messages,
             "stream": request.stream
         ]

@@ -238,7 +238,9 @@ enum SkyfallModels {
     static let all = [
         Model(id: "claude-haiku-5-5", title: "Haiku 5.5 (fastest, cheapest)"),
         Model(id: "claude-sonnet-5-5", title: "Sonnet 5.5 (recommended)"),
-        Model(id: "claude-opus-5-5", title: "Opus 5.5 (smartest)")
+        Model(id: "claude-sonnet-5-6", title: "Sonnet 5.6"),
+        Model(id: "claude-opus-5-5", title: "Opus 5.5"),
+        Model(id: "claude-opus-5-6", title: "Opus 5.6 (smartest)")
     ]
 }
 
